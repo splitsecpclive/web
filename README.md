@@ -37,17 +37,14 @@ stand-in in `tests/support`, so no game server is needed.
 ## Database
 
 All schema changes are Laravel migrations in `database/migrations`; the app never
-creates tables at runtime. In the image:
+creates tables at runtime. They create only the website's tables (`users`,
+sessions, cache, jobs, password resets, 2FA, passkeys, Steam links); game
+accounts, blocks and statistics live in the game server's database.
 
 ```sh
 docker run IMAGE                    # serves on port 8000, health check GET /up
 docker run IMAGE migrate --force    # applies the migrations
 ```
-
-The migrations still create the legacy game tables (`accounts`, `blocks`,
-`server_state`, `daily_*`, `server_now`) for the rollback of the database
-cutover. They are unused by this app and will be removed once that rollback
-window closes.
 
 ## Deploying
 
