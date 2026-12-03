@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" rx="22" fill="#c2410c"/><mask id="w3" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="120"><rect width="120" height="120" fill="#fff"/><path d="M45 83Q46 67 57 67V80Q50 80 45 83ZM75 83Q74 67 63 67V80Q70 80 75 83Z" fill="#000"/></mask><g mask="url(#w3)" fill="#f4f6f8"><path d="M58.5 6H61.5L63 44H57Z M43 20L60 24L77 20V24L60 31L43 24Z M45 52L3 28V35L45 72Z M75 52L117 28V35L75 72Z"/><ellipse cx="60" cy="65" rx="19" ry="31"/><path d="M22 51L36 59L33 70Q27 73 22 66Z M98 51L84 59L87 70Q93 73 98 66Z"/></g><rect x="8" y="94" width="104" height="7" rx="3.5" fill="#f4f6f8"/></svg>
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 120 120" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <path d="M98,0C110.142,0 120,9.858 120,22L120,98C120,110.142 110.142,120 98,120L22,120C9.858,120 0,110.142 0,98L0,22C0,9.858 9.858,0 22,0L98,0Z" style="fill:rgb(194,65,12);"/>
+    <g>
+        <g>
+            <path d="M58.5,6L61.5,6L63,44L57,44L58.5,6ZM43,20L60,24L77,20L77,24L60,31L43,24L43,20ZM45,52L3,28L3,35L45,72L45,52ZM75,52L117,28L117,35L75,72L75,52Z" style="fill:rgb(244,246,248);fill-rule:nonzero;"/>
+            <path d="M60,34C70.486,34 79,47.891 79,65C79,82.109 70.486,96 60,96C49.514,96 41,82.109 41,65C41,47.891 49.514,34 60,34ZM63.237,67.162L63.237,80.371C63.237,80.371 70.24,79.894 74.696,82.918C74.855,77.188 71.672,66.684 63.237,67.162ZM56.763,67.162C48.328,66.684 45.145,77.188 45.304,82.918C49.76,79.894 56.763,80.371 56.763,80.371L56.763,67.162Z" style="fill:rgb(244,246,248);"/>
+            <path d="M22,51L36,59L33,70C29,72 25.333,70.667 22,66L22,51ZM98,51L84,59L87,70C91,72 94.667,70.667 98,66L98,51Z" style="fill:rgb(244,246,248);fill-rule:nonzero;"/>
+        </g>
+    </g>
+    <path d="M108.5,94C110.432,94 112,95.568 112,97.5C112,99.432 110.432,101 108.5,101L11.5,101C9.568,101 8,99.432 8,97.5C8,95.568 9.568,94 11.5,94L108.5,94Z" style="fill:rgb(244,246,248);"/>
+</svg>
