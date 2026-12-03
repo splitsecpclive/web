@@ -1,4 +1,4 @@
-# Publishes ghcr.io/wentthefox/splitsecpclive-web, the website and its
+# Publishes ghcr.io/splitsecpclive/web, the website and its
 # migrations, multi-arch, tagged <sha7> and sha-<sha7>.
 name: Publish container image
 
@@ -77,7 +77,7 @@ jobs:
           push: true
           provenance: false
           labels: org.opencontainers.image.revision=${{ github.sha }}
-          tags: ghcr.io/wentthefox/splitsecpclive-web:${{ github.sha }}-${{ matrix.arch }}
+          tags: ghcr.io/splitsecpclive/web:${{ github.sha }}-${{ matrix.arch }}
           cache-from: type=gha,scope=web-${{ matrix.arch }}
           cache-to: type=gha,scope=web-${{ matrix.arch }},mode=max
 
@@ -97,6 +97,6 @@ jobs:
       - name: Merge per-arch images and add the tags
         run: |
           sha="${GITHUB_SHA:0:7}"
-          repo=ghcr.io/wentthefox/splitsecpclive-web
+          repo=ghcr.io/splitsecpclive/web
           docker buildx imagetools create -t "$repo:$sha" -t "$repo:sha-$sha" -t "$repo:latest" \
             "$repo:$GITHUB_SHA-amd64" "$repo:$GITHUB_SHA-arm64"

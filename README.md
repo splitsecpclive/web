@@ -1,6 +1,6 @@
 # splitsecpclive-web
 
-The website for the [Split/Second community game server](https://github.com/WentTheFox/splitsecpclive):
+The website for the [Split/Second community game server](https://github.com/splitsecpclive/server):
 registration, sign-in, password reset, two-factor codes, passkeys, Steam linking,
 game accounts, blocks, and the public statistics page.
 
@@ -11,7 +11,7 @@ private API, with `GAME_API_URL` and `GAME_API_TOKEN`. When that API is down,
 signing in still works; only the game-account and statistics pages fail.
 
 The API contract, the cutover and the repository split are described in
-[`docs/game-web-split.md`](https://github.com/WentTheFox/splitsecpclive/blob/main/docs/game-web-split.md).
+[`docs/game-web-split.md`](https://github.com/splitsecpclive/server/blob/main/docs/game-web-split.md).
 
 ## Building
 
@@ -51,6 +51,6 @@ window closes.
 
 ## Deploying
 
-CI publishes `ghcr.io/wentthefox/splitsecpclive-web` on every push to `main`,
+CI publishes `ghcr.io/splitsecpclive/web` on every push to `main`,
 tagged `sha-<commit>` for the deployment. The Kubernetes manifests live in the
 Rathalos repository.
