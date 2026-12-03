@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
 
-# The web app, as one image (context: web/). Configuration comes from the environment.
+# The web app, as one image (context: the repository root). Configuration comes from the environment.
 #   docker run IMAGE                    serves (health check: GET /up)
-#   docker run IMAGE migrate --force    applies the migrations, which also hold the game server's tables
+#   docker run IMAGE migrate --force    applies the migrations; they still create
+#                                       the legacy game tables until the rollback
+#                                       window of the database cutover closes
 
 # The frontend is the same for every architecture, so it is built on the builder's own.
 FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS frontend
