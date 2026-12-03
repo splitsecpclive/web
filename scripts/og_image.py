@@ -23,9 +23,8 @@ mask = Image.new("L", SIZE, 0)
 mask.paste(shade, (0, 0))
 picture.paste((8, 10, 14), (0, 0), mask)
 
-logo = Image.open("../desktop/assets/icon.ico")
-logo.size = (256, 256)
-logo = logo.convert("RGBA").resize((LOGO, LOGO), Image.LANCZOS)
+logo = Image.open("scripts/icon-256.png").convert("RGBA")
+logo = logo.resize((LOGO, LOGO), Image.LANCZOS)
 picture.paste(logo, (MARGIN, MARGIN), logo)
 
 draw = ImageDraw.Draw(picture)
