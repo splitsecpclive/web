@@ -1,4 +1,4 @@
-# splitsecpclive-web
+# splitsecpclive/web
 
 The website for the [Split/Second community game server](https://github.com/splitsecpclive/server):
 registration, sign-in, password reset, two-factor codes, passkeys, Steam linking,
