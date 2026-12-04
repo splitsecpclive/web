@@ -1,9 +1,21 @@
+mod support;
+
 use app::models::User;
 use laravel::testing::prelude::*;
+use support::*;
 
 #[laravel::test]
 async fn the_welcome_page_renders(app: Application) {
     app.get("/").await.assert_ok();
+}
+
+#[laravel::test]
+async fn the_homepage_has_the_live_lobby_numbers(app: Application) {
+    start();
+    app.get("/")
+        .await
+        .assert_see(r#""capacity":224"#)
+        .assert_see(r#""modes":{"race""#);
 }
 
 #[laravel::test]

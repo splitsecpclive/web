@@ -23,7 +23,7 @@ struct Modes {
 }
 
 #[derive(serde::Serialize)]
-struct Now {
+pub(crate) struct Now {
     players: i32,
     lobbies: i32,
     #[serde(rename = "lobbyPlayers")]
@@ -32,7 +32,7 @@ struct Now {
     capacity: i32,
 }
 
-fn view(now: game_api::Now) -> Now {
+pub(crate) fn view(now: game_api::Now) -> Now {
     Now {
         players: now.players,
         lobbies: now.lobbies,

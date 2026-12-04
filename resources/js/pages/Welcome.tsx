@@ -11,8 +11,10 @@ import mp4 from '../../video/race.mp4';
 import webm from '../../video/race.webm';
 import Credit from '../components/Credit';
 import Disclaimer from '../components/Disclaimer';
+import LobbyStatus from '../components/LobbyStatus';
+import type { Now } from '../lobby';
 
-export default function Welcome({ signedIn }: { signedIn: boolean }) {
+export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now | null }) {
     const { name } = usePage<{ name: string }>().props;
 
     return (
@@ -29,6 +31,7 @@ export default function Welcome({ signedIn }: { signedIn: boolean }) {
                             have been shut down. It also provides a relay for races between networks, and you can host
                             your own.
                         </p>
+                        <LobbyStatus initial={now} />
                         <nav className="d-flex flex-wrap justify-content-center gap-2">
                             {signedIn ? (
                                 <Link

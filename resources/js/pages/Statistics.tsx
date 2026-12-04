@@ -4,25 +4,8 @@ import type { ReactNode } from 'react';
 import { Card, CardBody, Col, Row, Table } from 'reactstrap';
 
 import Layout from '../components/Layout';
-
-interface ModeCounts {
-    public: number;
-    private: number;
-}
-
-interface Modes {
-    race: ModeCounts;
-    elimination: ModeCounts;
-    survival: ModeCounts;
-}
-
-interface Now {
-    players: number;
-    lobbies: number;
-    lobbyPlayers: number;
-    modes: Modes;
-    capacity: number;
-}
+import { EMPTY, MODES } from '../lobby';
+import type { Now } from '../lobby';
 
 interface Day {
     day: string;
@@ -32,24 +15,6 @@ interface Day {
     lobbies: number;
     newAccounts: number;
 }
-
-const EMPTY: Now = {
-    players: 0,
-    lobbies: 0,
-    lobbyPlayers: 0,
-    capacity: 0,
-    modes: {
-        race: { public: 0, private: 0 },
-        elimination: { public: 0, private: 0 },
-        survival: { public: 0, private: 0 },
-    },
-};
-
-const MODES = [
-    { key: 'race', label: 'Race', color: '#f97316', icon: '/images/modes/race.png' },
-    { key: 'elimination', label: 'Elimination', color: '#22c55e', icon: '/images/modes/elimination.png' },
-    { key: 'survival', label: 'Survival', color: '#a855f7', icon: '/images/modes/survival.png' },
-] as const;
 
 function Tile({ label, value, icon }: { label: string; value: ReactNode; icon: ReactNode }) {
     return (
@@ -93,7 +58,7 @@ export default function Statistics({ now, days }: { now: Now | null; days: Day[]
         <Layout title="Statistics">
             <Row className="g-2 mb-4">
                 <Tile
-                    label={capacity ? 'Players online (current / capacity)' : 'Players online'}
+                    label="Players online"
                     value={capacity ? `${current.players} / ${capacity}` : current.players}
                     icon={<UserRound size={16} aria-hidden />}
                 />
