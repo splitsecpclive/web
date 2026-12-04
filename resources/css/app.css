@@ -32,7 +32,7 @@
 
 /* The same frosted cards as the homepage, on every page inside the layout. */
 .page-glass .card {
-    --bs-card-bg: rgba(var(--bs-body-bg-rgb), 0.5);
+    --bs-card-bg: rgba(var(--bs-body-bg-rgb), 0.62);
     -webkit-backdrop-filter: blur(14px) saturate(140%);
     backdrop-filter: blur(14px) saturate(140%);
 }
@@ -64,10 +64,15 @@
     animation: still-fade 32s linear infinite;
 }
 
-/* Non-home pages have one still, so it must not fade or cycle. */
+/* Non-home pages have one still, so it must not fade or cycle. Dimmer than the
+   homepage video, so that the headings and notes outside the cards stay legible. */
 .welcome-backdrop-static > img {
     opacity: 1;
     animation: none;
+}
+
+.welcome-backdrop-static {
+    opacity: 0.18;
 }
 
 /* The homepage's video mute toggle, in the backdrop's top-right corner. */
@@ -133,6 +138,13 @@
     --bs-card-bg: rgba(var(--bs-body-bg-rgb), 0.5);
     -webkit-backdrop-filter: blur(14px) saturate(140%);
     backdrop-filter: blur(14px) saturate(140%);
+}
+
+/* Text outside the cards sits straight on the still, so it needs the help. */
+.page-glass > h1,
+.page-glass > h2,
+.page-glass > p {
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
 /* The lobby numbers are their own cards, so that they read apart from the buttons below. */
