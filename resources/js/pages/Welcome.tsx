@@ -63,7 +63,7 @@ export default function Welcome({ signedIn }: { signedIn: boolean }) {
                                 Statistics
                             </Link>
                             <a
-                                href="https://github.com/WentTheFox/splitsecpclive"
+                                href="https://github.com/splitsecpclive"
                                 className="d-inline-flex align-items-center gap-2"
                             >
                                 <CodeXml size={16} aria-hidden />

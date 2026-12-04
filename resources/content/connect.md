@@ -2,8 +2,8 @@
 
 A tray app that connects your unmodified game to the server, and reconnects when your network changes. It starts with your computer, which its menu can switch off. The builds are unsigned, so Windows may warn.
 
-[Download for Windows](https://github.com/WentTheFox/splitsecpclive/releases/latest/download/splitsecpclive-windows-x86_64.exe)
-[Download for Linux](https://github.com/WentTheFox/splitsecpclive/releases/latest/download/splitsecpclive-linux-x86_64.tar.gz)
+[Download for Windows](https://github.com/splitsecpclive/desktop/releases/latest/download/splitsecpclive-windows-x86_64.exe)
+[Download for Linux](https://github.com/splitsecpclive/desktop/releases/latest/download/splitsecpclive-linux-x86_64.tar.gz)
 
 <details>
 <summary>Installing on Windows</summary>
