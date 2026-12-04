@@ -4,29 +4,44 @@ import type { ReactNode } from 'react';
 import { Alert, Button, Card, CardBody, CardTitle, Container, FormFeedback, FormGroup, Input, Label } from 'reactstrap';
 import type { ButtonProps, InputProps } from 'reactstrap';
 
+import Backdrop from './Backdrop';
 import Credit from './Credit';
 import Disclaimer from './Disclaimer';
 
-export default function Layout({ title, children }: { title: string; children: ReactNode }) {
+export default function Layout({
+    title,
+    children,
+    wide = false,
+}: {
+    title: string;
+    children: ReactNode;
+    wide?: boolean;
+}) {
     const { name, status } = usePage<{ name: string; status?: string | null }>().props;
 
     return (
-        <Container tag="main" className="page py-4">
-            <Link href="/" className="d-inline-flex align-items-center gap-2 mb-3 text-secondary text-decoration-none">
-                <img src="/favicon.svg" alt="" width={24} height={24} />
-                {name}
-            </Link>
-            <h1 className="h3 mb-4">{title}</h1>
-            {status && (
-                <Alert color="success" fade={false} className="d-flex align-items-center gap-2">
-                    <CircleCheck size={18} className="flex-shrink-0" aria-hidden />
-                    {status}
-                </Alert>
-            )}
-            {children}
-            <Disclaimer className="border-top mt-4 pt-3 mb-2 text-secondary" />
-            <Credit className="text-secondary" />
-        </Container>
+        <div className="position-relative d-flex flex-column min-vh-100 overflow-hidden bg-black">
+            <Backdrop motion={false} />
+            <Container tag="main" className={`page page-glass py-4 position-relative ${wide ? 'page-wide' : ''}`}>
+                <Link
+                    href="/"
+                    className="d-inline-flex align-items-center gap-2 mb-3 text-secondary text-decoration-none"
+                >
+                    <img src="/favicon.svg" alt="" width={24} height={24} />
+                    {name}
+                </Link>
+                <h1 className="h3 mb-4">{title}</h1>
+                {status && (
+                    <Alert color="success" fade={false} className="d-flex align-items-center gap-2">
+                        <CircleCheck size={18} className="flex-shrink-0" aria-hidden />
+                        {status}
+                    </Alert>
+                )}
+                {children}
+                <Disclaimer className="border-top mt-4 pt-3 mb-2 text-secondary" />
+                <Credit className="text-secondary" />
+            </Container>
+        </div>
     );
 }
 
