@@ -26,7 +26,7 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
                             your own.
                         </p>
                         <LobbyStatus initial={now} />
-                        <nav className="d-flex flex-wrap justify-content-center gap-2">
+                        <nav className="d-flex flex-wrap justify-content-center gap-2 mt-4">
                             {signedIn ? (
                                 <Link
                                     href="/dashboard"
