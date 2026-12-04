@@ -5,6 +5,8 @@ import still1 from '../../video/race-still-1.webp';
 import still2 from '../../video/race-still-2.webp';
 import still3 from '../../video/race-still-3.webp';
 import still4 from '../../video/race-still-4.webp';
+import audioMp4 from '../../video/race-audio.mp4';
+import audioWebm from '../../video/race-audio.webm';
 import mp4 from '../../video/race.mp4';
 import webm from '../../video/race.webm';
 
@@ -29,13 +31,35 @@ const stills = [still1, still2, still3, still4];
 
 function AnimatedBackdrop() {
     const video = useRef<HTMLVideoElement>(null);
-    const [muted, setMuted] = useState(true);
+    const audioVideo = useRef<HTMLVideoElement>(null);
+    const [audioActive, setAudioActive] = useState(false);
 
-    const toggleMute = () => {
-        const next = !muted;
-        setMuted(next);
-        if (video.current) {
-            video.current.muted = next;
+    const toggleMute = async () => {
+        const mutedVideo = video.current;
+        const audio = audioVideo.current;
+        if (!audio) {
+            return;
+        }
+        if (audioActive) {
+            if (mutedVideo) {
+                mutedVideo.currentTime = audio.currentTime;
+                audio.pause();
+                audio.muted = true;
+                mutedVideo.play().catch(() => undefined);
+            }
+            setAudioActive(false);
+            return;
+        }
+        if (mutedVideo) {
+            audio.currentTime = mutedVideo.currentTime;
+        }
+        audio.muted = false;
+        try {
+            await audio.play();
+            mutedVideo?.pause();
+            setAudioActive(true);
+        } catch {
+            audio.muted = true;
         }
     };
 
@@ -43,19 +67,20 @@ function AnimatedBackdrop() {
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         // Follows the setting while the page is open.
         const follow = () => {
+            const target = audioActive ? audioVideo.current : video.current;
             if (reduced.matches) {
                 // app.css hides it, so that the stills show.
-                video.current?.pause();
+                target?.pause();
             } else {
                 // A refused autoplay leaves the stills, which is fine.
-                video.current?.play().catch(() => undefined);
+                target?.play().catch(() => undefined);
             }
         };
         follow();
         reduced.addEventListener('change', follow);
 
         return () => reduced.removeEventListener('change', follow);
-    }, []);
+    }, [audioActive]);
 
     return (
         <>
@@ -69,16 +94,27 @@ function AnimatedBackdrop() {
                     <source src={webm} type="video/webm" />
                     <source src={mp4} type="video/mp4" />
                 </video>
+                <video
+                    ref={audioVideo}
+                    className="welcome-video"
+                    loop
+                    playsInline
+                    preload="none"
+                    style={{ opacity: audioActive ? 1 : 0 }}
+                >
+                    <source src={audioWebm} type="video/webm" />
+                    <source src={audioMp4} type="video/mp4" />
+                </video>
             </div>
             <button
                 type="button"
                 className="backdrop-mute"
                 onClick={toggleMute}
-                aria-pressed={!muted}
-                aria-label={muted ? 'Unmute background video' : 'Mute background video'}
-                title={muted ? 'Unmute background video' : 'Mute background video'}
+                aria-pressed={audioActive}
+                aria-label={audioActive ? 'Mute background video' : 'Unmute background video'}
+                title={audioActive ? 'Mute background video' : 'Unmute background video'}
             >
-                {muted ? <VolumeX size={20} aria-hidden /> : <Volume2 size={20} aria-hidden />}
+                {audioActive ? <Volume2 size={20} aria-hidden /> : <VolumeX size={20} aria-hidden />}
             </button>
         </>
     );
