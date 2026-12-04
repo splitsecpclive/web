@@ -39,10 +39,25 @@ pub struct Block {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub struct ModeCounts {
+    pub public: i32,
+    pub private: i32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Modes {
+    pub race: ModeCounts,
+    pub elimination: ModeCounts,
+    pub survival: ModeCounts,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Now {
     pub players: i32,
     pub lobbies: i32,
     pub lobby_players: i32,
+    pub modes: Modes,
+    pub capacity: i32,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -189,6 +204,16 @@ pub async fn unblock(user_id: i64, pid: i32, blocked_pid: i32) -> Result<(), Err
 
 pub async fn statistics() -> Result<Statistics, Error> {
     get("/api/v1/statistics").await
+}
+
+#[derive(Deserialize)]
+struct NowOnly {
+    now: Option<Now>,
+}
+
+/// Only the current numbers, for the page's live updates.
+pub async fn now() -> Result<Option<Now>, Error> {
+    Ok(get::<NowOnly>("/api/v1/statistics/now").await?.now)
 }
 
 async fn get<T: DeserializeOwned + Send + 'static>(path: &str) -> Result<T, Error> {

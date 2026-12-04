@@ -7,6 +7,7 @@ use crate::http::handlers::{auth, dashboard, passkeys, statistics, steam, two_fa
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
     route.get("/statistics", statistics::show);
+    route.get("/statistics/events", statistics::events);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/register", auth::show_register);

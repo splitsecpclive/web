@@ -216,6 +216,7 @@ fn route(request: &Request) -> (u16, Value) {
         ("GET", ["api", "v1", "blocks"]) => list_blocks(&request.query),
         ("POST", ["api", "v1", "blocks", "unblock"]) => unblock(&request.body),
         ("GET", ["api", "v1", "statistics"]) => (200, statistics()),
+        ("GET", ["api", "v1", "statistics", "now"]) => (200, json!({ "now": now() })),
         _ => (404, json!({ "error": "not found" })),
     }
 }
@@ -439,11 +440,25 @@ fn unblock(body: &[u8]) -> (u16, Value) {
     (200, json!({ "ok": true }))
 }
 
+fn now() -> Value {
+    json!({
+        "players": 2,
+        "lobbies": 1,
+        "lobby_players": 2,
+        "modes": {
+            "race": { "public": 1, "private": 0 },
+            "elimination": { "public": 0, "private": 1 },
+            "survival": { "public": 1, "private": 0 }
+        },
+        "capacity": 224
+    })
+}
+
 /// Fixed numbers: the page's job is to show what the API sends, and the game
 /// server's own tests cover how they are counted.
 fn statistics() -> Value {
     json!({
-        "now": { "players": 2, "lobbies": 1, "lobby_players": 2 },
+        "now": now(),
         "days": [{
             "day": "2026-01-01",
             "players": 2,
