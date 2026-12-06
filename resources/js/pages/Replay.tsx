@@ -206,16 +206,30 @@ export default function Replay({ replay }: { replay: Replay }) {
         return map;
     }, [replay.players, frames]);
 
-    // A car is a player's car when it is the first car that sender reports in a
-    // race. The rest are AI rivals, which each get their own trail.
+    // A car is a player's car when it is the object that sender reports most
+    // often in a race: a client sends its own state every update and the three
+    // it relays for the other side only when the host's packet arrives. The
+    // first object was often an AI rival, so the "player" followed the wrong car.
     const playerCars = useMemo(() => {
         const cars = new Set<number>();
         for (const segment of segments) {
-            const first = new Map<number, number>();
+            const counts = new Map<number, Map<number, number>>();
             for (const frame of segment.frames) {
-                if (!first.has(frame.sender)) first.set(frame.sender, frame.car);
+                const byCar = counts.get(frame.sender) ?? new Map<number, number>();
+                byCar.set(frame.car, (byCar.get(frame.car) ?? 0) + 1);
+                counts.set(frame.sender, byCar);
             }
-            for (const car of first.values()) cars.add(car);
+            for (const byCar of counts.values()) {
+                let best = -1;
+                let bestCount = -1;
+                for (const [car, count] of byCar) {
+                    if (count > bestCount) {
+                        bestCount = count;
+                        best = car;
+                    }
+                }
+                if (best >= 0) cars.add(best);
+            }
         }
         return cars;
     }, [segments]);

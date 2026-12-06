@@ -70,9 +70,9 @@ const TRAIL_SAMPLES = 6;
  * Player and AI placeholders are car-sized, not lane-wide blocks: the grid is
  * eight cars on a normal road, and an 8 m long box reads as a bus.
  */
-const CAR_WIDTH = 1.9;
-const CAR_HEIGHT = 1.35;
-const CAR_LENGTH = 4.6;
+const CAR_WIDTH = 1.7;
+const CAR_HEIGHT = 1.25;
+const CAR_LENGTH = 4.2;
 
 /**
  * The surveyed width is a minimum, not a boundary: a power play can move a
