@@ -20,6 +20,10 @@ export interface Replay3DCar {
     key: string;
     name: string;
     color: string;
+    /** The game's car number, for the event feed. */
+    car: number;
+    /** The game's 0-7 race number, which the wreck events use. */
+    number: number;
     frames: Replay3DFrame[];
 }
 
@@ -58,7 +62,6 @@ interface SceneView {
     setMode: (mode: CameraMode) => void;
     follow: (frames: WorldFrame[] | null, time: number) => void;
     reset: () => void;
-    restore: (pose: { x: number; y: number; z: number; yaw: number; pitch: number }) => void;
 }
 
 export type CameraMode = 'free' | 'follow';
@@ -667,9 +670,7 @@ export default function Replay3D({
     mode,
     followKey,
     segments,
-    overlay = false,
-    showCars = true,
-    pose = null,
+    wrecks = [],
 }: {
     track: TrackModel;
     cars: Replay3DCar[];
@@ -677,12 +678,7 @@ export default function Replay3D({
     mode: CameraMode;
     followKey: string;
     segments: { start: number; end: number }[];
-    /** Development: draw the live video frame behind the scene. */
-    overlay?: boolean;
-    /** Whether the car markers are drawn at all. */
-    showCars?: boolean;
-    /** A saved camera pose to snap to. */
-    pose?: { x: number; y: number; z: number; yaw: number; pitch: number } | null;
+    wrecks?: { car: number; start: number; end: number }[];
 }) {
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
@@ -774,32 +770,6 @@ export default function Replay3D({
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#090b0e');
         scene.fog = new THREE.Fog('#090b0e', 900, 3600);
-        // Development overlay: the video frame the calibration server rendered.
-        // Swap only once the new image has loaded, so the background never
-        // flashes through an empty texture.
-        let overlayTimer = 0;
-        if (overlay) {
-            const loader = new THREE.TextureLoader();
-            let current: THREE.Texture | null = null;
-            let shot = -1;
-            const loadFrame = async () => {
-                try {
-                    const status = await fetch('http://localhost:8091/status.json').then((r) => r.json());
-                    if (status.shot === shot) return;
-                    loader.load(`http://localhost:8091/frame-dim.png?${status.shot}`, (texture) => {
-                        shot = status.shot;
-                        const previous = current;
-                        current = texture;
-                        scene.background = texture;
-                        previous?.dispose();
-                    });
-                } catch {
-                    // The calibration server is not running; keep the last frame.
-                }
-            };
-            void loadFrame();
-            overlayTimer = window.setInterval(loadFrame, 800);
-        }
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -1011,9 +981,6 @@ export default function Replay3D({
                 roughness: 0.95,
                 metalness: 0.05,
                 side: THREE.DoubleSide,
-                transparent: overlay,
-                opacity: overlay ? 0.55 : 1,
-                depthWrite: !overlay,
             }),
         );
         scene.add(ribbon);
@@ -1068,12 +1035,6 @@ export default function Replay3D({
         const observer = new ResizeObserver(resize);
         observer.observe(element);
 
-        const restore = (pose: { x: number; y: number; z: number; yaw: number; pitch: number }) => {
-            camera.position.set(pose.x, pose.y, pose.z);
-            yaw = pose.yaw;
-            pitch = pose.pitch;
-        };
-
         const state: SceneView = {
             renderer,
             scene,
@@ -1083,7 +1044,6 @@ export default function Replay3D({
             setMode,
             follow,
             reset,
-            restore,
             branch: null,
             branchStart: 0,
         };
@@ -1095,9 +1055,6 @@ export default function Replay3D({
                     roughness: 0.95,
                     metalness: 0.05,
                     side: THREE.DoubleSide,
-                    transparent: overlay,
-                    opacity: overlay ? 0.55 : 1,
-                    depthWrite: !overlay,
                 }),
             );
             mesh.position.y = 0.06;
@@ -1147,7 +1104,6 @@ export default function Replay3D({
 
         return () => {
             cancelAnimationFrame(state.raf);
-            if (overlayTimer) window.clearInterval(overlayTimer);
             observer.disconnect();
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -1202,9 +1158,6 @@ export default function Replay3D({
             });
 
             const marker = new THREE.Group();
-            // AI cars are translucent so the road edges stay visible through
-            // them on the grid; the players' cars stay nearly solid.
-            const translucent = car.key.startsWith('car:');
             const box = new THREE.Mesh(
                 new THREE.BoxGeometry(CAR_WIDTH, CAR_HEIGHT, CAR_LENGTH),
                 new THREE.MeshStandardMaterial({
@@ -1213,9 +1166,6 @@ export default function Replay3D({
                     emissiveIntensity: 0.35,
                     roughness: 0.4,
                     metalness: 0.2,
-                    transparent: translucent,
-                    opacity: translucent ? 0.35 : 0.9,
-                    depthWrite: !translucent,
                 }),
             );
             box.position.y = CAR_HEIGHT / 2;
@@ -1226,15 +1176,11 @@ export default function Replay3D({
 
             return { trails, marker };
         });
-    }, [world, branch, overlay]);
+    }, [world, branch]);
 
     useEffect(() => {
         view.current?.setMode(mode);
     }, [mode]);
-
-    useEffect(() => {
-        if (pose) view.current?.restore(pose);
-    }, [pose]);
 
     useEffect(() => {
         const state = view.current;
@@ -1244,6 +1190,13 @@ export default function Replay3D({
             const viewCar = state.cars[index];
             if (!viewCar) return;
 
+            // Between a wreck and its reset the game holds the car at the
+            // wreck, then teleports it back to the road. Fade it instead of
+            // showing a solid car sitting on the wreck or sliding to the reset.
+            const wrecked = wrecks.some(
+                (wreck) => wreck.car === car.number && time >= wreck.start && time <= wreck.end,
+            );
+
             viewCar.trails.forEach((trail) => {
                 const drawn = indexAt(trail.frames, time);
                 if (drawn < 0) {
@@ -1251,6 +1204,12 @@ export default function Replay3D({
                     return;
                 }
                 trail.line.visible = true;
+                const material = trail.line.material as THREE.LineBasicMaterial;
+                if (material.transparent !== wrecked) {
+                    material.transparent = wrecked;
+                    material.needsUpdate = true;
+                }
+                material.opacity = wrecked ? 0.15 : 1;
                 const next = trail.frames[drawn + 1];
                 const ratio = next
                     ? Math.min(
@@ -1294,9 +1253,19 @@ export default function Replay3D({
             }
             if (!position) position = positionAt(car.smoothed, time);
             if (!direction) direction = velocityAt(car.smoothed, indexAt(car.smoothed, time));
-            viewCar.marker.visible = showCars && position !== null;
+            viewCar.marker.visible = position !== null;
             if (position) {
                 viewCar.marker.position.set(position.x, position.y - 1.2, position.z);
+                viewCar.marker.traverse((object) => {
+                    if (!(object instanceof THREE.Mesh)) return;
+                    const material = object.material as THREE.MeshStandardMaterial;
+                    if (material.transparent !== wrecked) {
+                        material.transparent = wrecked;
+                        material.needsUpdate = true;
+                    }
+                    material.opacity = wrecked ? 0.18 : 1;
+                    material.depthWrite = !wrecked;
+                });
                 if (direction) {
                     // The steering byte tells the drift side: 127 is straight,
                     // 0 and 254 are full lock. A sliding car's nose points into
@@ -1315,7 +1284,7 @@ export default function Replay3D({
 
         const followed = world.find((car) => car.key === followKey);
         state.follow(followed?.smoothed ?? null, time);
-    }, [time, world, followKey, mode, showCars]);
+    }, [time, world, followKey, mode, wrecks]);
 
     return (
         <div style={{ position: 'relative', width: '100%', height: 560, borderRadius: 6, overflow: 'hidden' }}>
