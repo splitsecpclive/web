@@ -1,6 +1,6 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Card, CardBody, Input, Label } from 'reactstrap';
+import { Button, Card, CardBody, Input, Label } from 'reactstrap';
 
 import Layout from '../components/Layout';
 import Replay3D from '../components/Replay3D';
@@ -119,16 +119,9 @@ function fillGaps(frames: Frame[], start: number, end: number): Frame[] {
     return out;
 }
 
-/** One event line, with the players' colours and the AI's car numbers. */
-function EventText({ event, entries }: { event: ReplayEvent; entries: Map<number, { name: string; color: string }> }) {
-    const name = (number: number) => {
-        const entry = entries.get(number);
-        return entry ? (
-            <span style={{ color: entry.color }}>{entry.name}</span>
-        ) : (
-            <span className="text-secondary">car {number}</span>
-        );
-    };
+/** One event line, using the game's car numbers. */
+function EventText({ event }: { event: ReplayEvent }) {
+    const name = (number: number) => <span className="text-secondary">Car {number}</span>;
     switch (event.kind) {
         case 'powerplay':
             return <>{name(event.car)} fired a power play</>;
@@ -179,46 +172,8 @@ export default function Replay({ replay }: { replay: Replay }) {
         return () => window.clearInterval(timer);
     }, [playing, timelineEnd]);
 
-    // Colours are keyed by player PID, so the same player keeps the same colour
-    // when the segment changes or the player changes car.
-    const playerColor = useMemo(() => {
-        const pids = new Set<number>();
-        for (const player of replay.players) pids.add(player.pid);
-        for (const frame of frames) pids.add(frame.sender);
-        const ordered = [...pids].sort((a, b) => a - b);
-        const map = new Map<number, string>();
-        ordered.forEach((pid, index) => map.set(pid, COLORS[index % COLORS.length]));
-        return map;
-    }, [replay.players, frames]);
-
-    // A car is a player's car when it is the object that sender reports most
-    // often in a race: a client sends its own state every update and the three
-    // it relays for the other side only when the host's packet arrives. The
-    // first object was often an AI rival, so the "player" followed the wrong car.
-    const playerCars = useMemo(() => {
-        const cars = new Set<number>();
-        for (const segment of segments) {
-            const counts = new Map<number, Map<number, number>>();
-            for (const frame of segment.frames) {
-                const byCar = counts.get(frame.sender) ?? new Map<number, number>();
-                byCar.set(frame.car, (byCar.get(frame.car) ?? 0) + 1);
-                counts.set(frame.sender, byCar);
-            }
-            for (const byCar of counts.values()) {
-                let best = -1;
-                let bestCount = -1;
-                for (const [car, count] of byCar) {
-                    if (count > bestCount) {
-                        bestCount = count;
-                        best = car;
-                    }
-                }
-                if (best >= 0) cars.add(best);
-            }
-        }
-        return cars;
-    }, [segments]);
-
+    // Colours are keyed by the game's car object, so a car keeps its colour
+    // across the race.
     const carNumbers = useMemo(() => {
         const map = new Map<number, number>();
         for (const car of replay.cars ?? []) map.set(car.object, car.number);
@@ -226,60 +181,40 @@ export default function Replay({ replay }: { replay: Replay }) {
     }, [replay.cars]);
 
     const cars = useMemo(() => {
-        const grouped = new Map<string, Frame[]>();
+        const grouped = new Map<number, Frame[]>();
         for (const frame of frames) {
-            const key = playerCars.has(frame.car) ? `player:${frame.sender}` : `car:${frame.car}`;
-            const list = grouped.get(key);
+            const list = grouped.get(frame.car);
             if (list) list.push(frame);
-            else grouped.set(key, [frame]);
+            else grouped.set(frame.car, [frame]);
         }
         return [...grouped.entries()]
-            .map(([key, groupFrames]) => {
+            .map(([car, groupFrames]) => {
                 const filled = fillGaps(groupFrames, timelineStart, timelineEnd);
-                const sender = filled[0]?.sender ?? groupFrames[0]?.sender ?? 0;
-                const isPlayer = key.startsWith('player:');
-                const car = filled[filled.length - 1]?.car ?? groupFrames[0]?.car ?? 0;
-                const player = replay.players.find((entry) => entry.pid === sender);
+                const number = carNumbers.get(car) ?? car;
                 return {
-                    key,
-                    sender,
+                    key: `car:${car}`,
                     car,
-                    number: carNumbers.get(car) ?? -1,
+                    number,
                     frames: filled,
-                    color: isPlayer ? (playerColor.get(sender) ?? COLORS[0]) : colorForCar(car),
-                    name: isPlayer ? (player?.name ?? `Player ${sender}`) : `AI ${carNumbers.get(car) ?? car}`,
+                    color: colorForCar(car),
+                    name: `Car ${number}`,
                 };
             })
-            .sort((a, b) => {
-                const playerOrder = Number(!a.key.startsWith('player:')) - Number(!b.key.startsWith('player:'));
-                return playerOrder || a.car - b.car;
-            });
-    }, [frames, replay.players, playerColor, playerCars, carNumbers, timelineStart, timelineEnd]);
+            .sort((a, b) => a.number - b.number);
+    }, [frames, carNumbers, timelineStart, timelineEnd]);
 
-    const players = useMemo(
+    const vehicles = useMemo(
         () =>
             cars.map((car) => ({
-                sender: car.sender,
-                name: car.name,
                 key: car.key,
+                name: car.name,
                 car: car.car,
-                number: carNumbers.get(car.car),
+                number: car.number,
                 total: car.frames.length,
                 color: car.color,
             })),
-        [cars, carNumbers],
+        [cars],
     );
-
-    // The game's car numbers identify the cars in the event packets; the people
-    // are named, the AI rivals only by number (their names never leave the
-    // host's game).
-    const entries = useMemo(() => {
-        const map = new Map<number, { name: string; color: string }>();
-        for (const player of players) {
-            if (player.number !== undefined) map.set(player.number, { name: player.name, color: player.color });
-        }
-        return map;
-    }, [players]);
 
     const events = useMemo(
         () =>
@@ -307,14 +242,14 @@ export default function Replay({ replay }: { replay: Replay }) {
     }, [events, timelineEnd]);
 
     useEffect(() => {
-        if (!players.length) {
+        if (!vehicles.length) {
             if (followKey) setFollowKey('');
             return;
         }
-        if (!players.some((player) => player.key === followKey)) {
-            setFollowKey(players[0]?.key ?? '');
+        if (!vehicles.some((vehicle) => vehicle.key === followKey)) {
+            setFollowKey(vehicles[0]?.key ?? '');
         }
-    }, [players, followKey]);
+    }, [vehicles, followKey]);
 
     const maxTime = Math.max(timelineEnd, timelineStart + 1);
     const shownTime = Math.min(Math.max(time, timelineStart), maxTime);
@@ -325,6 +260,12 @@ export default function Replay({ replay }: { replay: Replay }) {
                 Reconstructed 3D view of Downtown Central. Each car is drawn as a continuous line along the timeline;
                 the positions are decoded from the race tunnel, and no packets or player addresses are shown.
             </p>
+            {replay.players.length > 0 && (
+                <p className="text-secondary small">
+                    Players in this replay: {replay.players.map((player) => player.name).join(', ')}. The replay does
+                    not record which car each player drove, so cars are labelled by the game&apos;s car number.
+                </p>
+            )}
             <Card className="mb-3">
                 <CardBody>
                     <Replay3D
@@ -390,13 +331,13 @@ export default function Replay({ replay }: { replay: Replay }) {
                                 onChange={(event) => setCameraMode(event.target.value as CameraMode)}
                             >
                                 <option value="free">Free camera</option>
-                                <option value="follow">Follow player</option>
+                                <option value="follow">Follow car</option>
                             </Input>
                         </div>
                         {cameraMode === 'follow' && (
                             <div>
                                 <Label for="follow-player" className="small text-secondary mb-1">
-                                    Follow player
+                                    Follow car
                                 </Label>
                                 <Input
                                     id="follow-player"
@@ -405,10 +346,9 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     onChange={(event) => setFollowKey(event.target.value)}
                                     style={{ minWidth: 220 }}
                                 >
-                                    {players.map((player) => (
-                                        <option key={player.key} value={player.key}>
-                                            {player.name}
-                                            {player.number !== undefined ? ` · #${player.number}` : ''}
+                                    {vehicles.map((vehicle) => (
+                                        <option key={vehicle.key} value={vehicle.key}>
+                                            {vehicle.name}
                                         </option>
                                     ))}
                                 </Input>
@@ -440,7 +380,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                                                 </button>
                                             </td>
                                             <td>
-                                                <EventText event={event} entries={entries} />
+                                                <EventText event={event} />
                                             </td>
                                         </tr>
                                     ))}
@@ -448,28 +388,25 @@ export default function Replay({ replay }: { replay: Replay }) {
                             </table>
                         </div>
                         <p className="text-secondary small mb-0">
-                            {events.length} events. AI rivals are named by the host&apos;s game and those names are not
-                            sent over the network, so they keep their car number.
+                            {events.length} events. The replay names cars by the game&apos;s car number; it does not
+                            record which car a player drove, and rival names are chosen locally by the host.
                         </p>
                     </CardBody>
                 </Card>
             )}
             <div className="d-flex flex-wrap gap-3">
-                {players.map((player) => (
-                    <div key={player.key} className="d-flex align-items-center gap-2 small">
+                {vehicles.map((vehicle) => (
+                    <div key={vehicle.key} className="d-flex align-items-center gap-2 small">
                         <span
                             style={{
                                 width: 10,
                                 height: 10,
                                 borderRadius: 999,
-                                background: player.color,
+                                background: vehicle.color,
                             }}
                         />
-                        <span>{player.name}</span>
-                        <Badge color="secondary" pill>
-                            {player.number !== undefined ? `#${player.number}` : `car ${player.car}`}
-                        </Badge>
-                        <span className="text-secondary">{player.total} frames</span>
+                        <span>{vehicle.name}</span>
+                        <span className="text-secondary">{vehicle.total} frames</span>
                     </div>
                 ))}
             </div>
