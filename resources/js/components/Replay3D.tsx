@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 
 import { branchPath } from '../lib/tracks/branch';
-import { branchPathA2 } from '../lib/tracks/branchA2';
-import { branchPathB } from '../lib/tracks/branchB';
 import { branchWidths } from '../lib/tracks/branchWidth';
 import type { TrackModel } from '../lib/tracks/downtown';
 
@@ -97,46 +95,14 @@ function roadHalfWidth(width: number) {
     return width / 2 + Math.min(ROAD_MARGIN, width * 0.2);
 }
 
-/** The route change split after tile 239 into two tiles sets. */
-type BranchVariant = 'a1' | 'a2' | 'b';
-
-const branchPaths: Record<BranchVariant, typeof branchPath> = {
-    a1: branchPath,
-    a2: branchPathA2,
-    b: branchPathB,
-};
-
-/** Where each branch tile sits in a branch path, in path order. */
-function indicesOf(path: typeof branchPath) {
-    const indices = new Map<string, number[]>();
-    path.forEach((point, index) => {
-        const key = `${point.place}:${point.extra}`;
-        const list = indices.get(key);
-        if (list) list.push(index);
-        else indices.set(key, [index]);
-    });
-    return indices;
-}
-
-const branchIndicesA1 = indicesOf(branchPath);
-const branchIndicesA2 = indicesOf(branchPathA2);
-const branchIndicesB = indicesOf(branchPathB);
-const branchIndices: Record<BranchVariant, Map<string, number[]>> = {
-    a1: branchIndicesA1,
-    a2: branchIndicesA2,
-    b: branchIndicesB,
-};
-
-/** Which of the three observed branch sequences a run takes. */
-function branchVariant(frames: { place: number }[]): BranchVariant {
-    if (frames.some((frame) => frame.place >= 32 && frame.place <= 38)) return 'b';
-    let inFirstPass = false;
-    for (const frame of frames) {
-        if (frame.place === 22 || frame.place === 23 || frame.place === 24) inFirstPass = true;
-        else if (inFirstPass && frame.place === 239) return 'a1';
-    }
-    return 'a2';
-}
+/** Where each branch tile sits in the fixed branch path, in path order. */
+const branchIndices = new Map<string, number[]>();
+branchPath.forEach((point, index) => {
+    const key = `${point.place}:${point.extra}`;
+    const list = branchIndices.get(key);
+    if (list) list.push(index);
+    else branchIndices.set(key, [index]);
+});
 
 /** How many tiles ahead a frame may be matched, to cover skipped samples. */
 const MAX_LOOKAHEAD = 40;
@@ -299,11 +265,7 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
         }
         // The branch tiles have no usable offsets in the shipped table, and the
         // section is full of fall respawns; put those frames on the fixed branch
-        // road instead, in a lane of their own. Which side of the 239 split the
-        // run takes decides which fixed path to use.
-        const variant = branchVariant(piece);
-        const indices = branchIndices[variant];
-        const branchLine = branchPaths[variant];
+        // road instead, in a lane of their own.
         for (let index = 0; index < mapped.length; index += 1) {
             if (mapped[index].place !== 231) continue;
             let end = index;
@@ -311,7 +273,7 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
             end = Math.min(end, mapped.length - 1);
             let hint = 0;
             for (let k = index; k <= end; k += 1) {
-                const candidates = indices.get(`${mapped[k].place}:${mapped[k].extra}`);
+                const candidates = branchIndices.get(`${mapped[k].place}:${mapped[k].extra}`);
                 if (!candidates) continue;
                 let best = candidates[0];
                 let bestDistance = Number.POSITIVE_INFINITY;
@@ -323,9 +285,9 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
                     }
                 }
                 hint = best;
-                const point = branchLine[best];
-                const previousPoint = branchLine[Math.max(0, best - 1)];
-                const nextPoint = branchLine[Math.min(branchLine.length - 1, best + 1)];
+                const point = branchPath[best];
+                const previousPoint = branchPath[Math.max(0, best - 1)];
+                const nextPoint = branchPath[Math.min(branchPath.length - 1, best + 1)];
                 const dx = nextPoint.x - previousPoint.x;
                 const dz = nextPoint.z - previousPoint.z;
                 const length = Math.hypot(dx, dz) || 1;
@@ -609,7 +571,8 @@ function numberAt(values: number[], frames: WorldFrame[], time: number): number 
 }
 
 /** A ribbon along the reconstructed branch, with the measured width. */
-function branchGeometry(frames: typeof branchPath): THREE.BufferGeometry {
+function branchGeometry(): THREE.BufferGeometry {
+    const frames = branchPath;
     const positions: number[] = [];
     const indices: number[] = [];
     for (let index = 0; index < frames.length; index += 1) {
@@ -763,14 +726,13 @@ export default function Replay3D({
      */
     const branch = useMemo(() => {
         let start = Number.POSITIVE_INFINITY;
-        const variant: BranchVariant = world.length ? branchVariant(world[0].smoothed) : 'a2';
         for (const car of world) {
             for (const frame of car.smoothed) {
                 if (frame.place === 231) start = Math.min(start, frame.t);
             }
         }
-        if (!Number.isFinite(start) || !branchPaths[variant].length) return null;
-        return { start, variant };
+        if (!Number.isFinite(start) || !branchPath.length) return null;
+        return { start };
     }, [world]);
 
     // Live race order: progress along the centreline, with the laps counted.
@@ -1127,7 +1089,7 @@ export default function Replay3D({
         };
         if (branch) {
             const mesh = new THREE.Mesh(
-                branchGeometry(branchPaths[branch.variant]),
+                branchGeometry(),
                 new THREE.MeshStandardMaterial({
                     color: 0x35414d,
                     roughness: 0.95,
