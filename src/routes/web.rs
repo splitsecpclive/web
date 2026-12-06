@@ -2,12 +2,14 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{auth, dashboard, passkeys, statistics, steam, two_factor, welcome};
+use crate::http::handlers::{auth, dashboard, matches, passkeys, replay, statistics, steam, two_factor, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
     route.get("/statistics", statistics::show);
     route.get("/statistics/events", statistics::events);
+    route.get("/matches", matches::show);
+    route.get("/matches/{id}", replay::show);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/register", auth::show_register);

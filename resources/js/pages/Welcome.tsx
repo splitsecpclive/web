@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, UserPlus } from 'lucide-react';
+import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, Trophy, UserPlus } from 'lucide-react';
 
 import connect from '../../content/connect.md';
 import Backdrop from '../components/Backdrop';
@@ -58,6 +58,10 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
                             <Link href="/statistics" className="d-inline-flex align-items-center gap-2">
                                 <ChartColumn size={16} aria-hidden />
                                 Statistics
+                            </Link>
+                            <Link href="/matches" className="d-inline-flex align-items-center gap-2">
+                                <Trophy size={16} aria-hidden />
+                                Match history
                             </Link>
                             <a
                                 href="https://github.com/splitsecpclive"

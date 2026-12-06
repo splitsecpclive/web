@@ -217,6 +217,8 @@ fn route(request: &Request) -> (u16, Value) {
         ("POST", ["api", "v1", "blocks", "unblock"]) => unblock(&request.body),
         ("GET", ["api", "v1", "statistics"]) => (200, statistics()),
         ("GET", ["api", "v1", "statistics", "now"]) => (200, json!({ "now": now() })),
+        ("GET", ["api", "v1", "matches"]) => (200, matches()),
+        ("GET", ["api", "v1", "matches", _id, "replay"]) => (200, replay()),
         _ => (404, json!({ "error": "not found" })),
     }
 }
@@ -467,5 +469,40 @@ fn statistics() -> Value {
             "lobbies": 2,
             "new_accounts": 1
         }]
+    })
+}
+
+/// Fixed match: the page only formats what the API sends. There is no address
+/// here, and there must never be one.
+fn matches() -> Value {
+    json!({
+        "matches": [{
+            "id": 1,
+            "lobby": 44,
+            "host": "Racer_One",
+            "mode": 0,
+            "visibility": 1,
+            "track": 4,
+            "startedAt": "2026-01-01T12:00:00Z",
+            "hasReplay": true,
+            "players": [
+                { "pid": 5000, "name": "Racer_One", "car": "Musclecar_01" },
+                { "pid": 5001, "name": "Racer_Two", "car": "Supercar_04" }
+            ]
+        }]
+    })
+}
+
+/// A decoded replay with one car frame and no raw packet or address.
+fn replay() -> Value {
+    json!({
+        "id": 1,
+        "cell": 512.0,
+        "players": [
+            { "pid": 5000, "name": "Racer_One", "car": "Musclecar_01" }
+        ],
+        "frames": [
+            { "t": 0, "sender": 5000, "car": 7, "x": 1.0, "y": 2.0, "z": 3.0, "steering": 127, "place": 2 }
+        ]
     })
 }

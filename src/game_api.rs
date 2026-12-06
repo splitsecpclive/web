@@ -76,6 +76,76 @@ pub struct Statistics {
     pub days: Vec<Day>,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MatchPlayer {
+    pub pid: i32,
+    pub name: String,
+    pub car: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Match {
+    pub id: i64,
+    pub lobby: i32,
+    pub host: String,
+    pub mode: Option<i16>,
+    pub visibility: Option<i16>,
+    pub track: Option<i16>,
+    #[serde(rename = "startedAt")]
+    pub started_at: String,
+    #[serde(rename = "hasReplay")]
+    pub has_replay: bool,
+    pub players: Vec<MatchPlayer>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ReplayFrame {
+    pub t: u32,
+    pub sender: u32,
+    pub car: u32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub steering: u8,
+    pub place: u8,
+    pub extra: u8,
+}
+
+/// One decoded race event. `car` and `by` are the game's car numbers (0-7).
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ReplayEvent {
+    pub t: u32,
+    pub kind: String,
+    pub car: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<u8>,
+}
+
+/// A car number as the game uses it, and the object ID the updates carry.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ReplayCar {
+    pub number: u8,
+    pub object: u32,
+    pub sender: u32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Replay {
+    pub id: i64,
+    pub cell: f32,
+    pub players: Vec<MatchPlayer>,
+    pub frames: Vec<ReplayFrame>,
+    #[serde(default)]
+    pub events: Vec<ReplayEvent>,
+    #[serde(default)]
+    pub cars: Vec<ReplayCar>,
+}
+
+#[derive(Deserialize)]
+struct Matches {
+    matches: Vec<Match>,
+}
+
 #[derive(Deserialize)]
 struct Accounts {
     accounts: Vec<Account>,
@@ -204,6 +274,18 @@ pub async fn unblock(user_id: i64, pid: i32, blocked_pid: i32) -> Result<(), Err
 
 pub async fn statistics() -> Result<Statistics, Error> {
     get("/api/v1/statistics").await
+}
+
+/// Recent matches, newest first, for the public history page.
+pub async fn matches(limit: u32) -> Result<Vec<Match>, Error> {
+    let path = format!("/api/v1/matches?limit={limit}");
+    Ok(get::<Matches>(&path).await?.matches)
+}
+
+/// One match's decoded frames, without raw packets or addresses. `cell` is the
+/// half-float wrap size; 0 leaves the positions raw.
+pub async fn replay(id: i64, cell: f32) -> Result<Replay, Error> {
+    get(&format!("/api/v1/matches/{id}/replay?cell={cell}")).await
 }
 
 #[derive(Deserialize)]
