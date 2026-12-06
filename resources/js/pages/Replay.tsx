@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Card, CardBody, Input, Label } from 'reactstrap';
 
 import Layout from '../components/Layout';
@@ -36,6 +36,13 @@ interface ReplayCar {
     number: number;
     object: number;
     sender: number;
+}
+
+/** A saved camera pose from the overlay calibration. */
+interface Alignment {
+    time: number;
+    note?: string;
+    params?: { x: number; y: number; z: number; yaw: number; pitch: number };
 }
 
 interface Replay {
@@ -158,6 +165,14 @@ export default function Replay({ replay }: { replay: Replay }) {
     const [playing, setPlaying] = useState(false);
     const [cameraMode, setCameraMode] = useState<CameraMode>('free');
     const [followKey, setFollowKey] = useState('');
+    // Development overlay: /matches/N?overlay draws the video frame from the
+    // calibration server behind the track, and mirrors the replay time to it.
+    const overlay = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('overlay');
+    const [offset, setOffset] = useState(replay.id === 40 ? -371.3 : replay.id === 41 ? -783.4 : -24.4);
+    const [showCars, setShowCars] = useState(true);
+    const [alignments, setAlignments] = useState<Alignment[]>([]);
+    const [pose, setPose] = useState<Alignment['params'] | null>(null);
+    const videoSent = useRef(0);
 
     useEffect(() => {
         setPlaying(false);
@@ -287,6 +302,70 @@ export default function Replay({ replay }: { replay: Replay }) {
     const maxTime = Math.max(timelineEnd, timelineStart + 1);
     const shownTime = Math.min(Math.max(time, timelineStart), maxTime);
 
+    useEffect(() => {
+        if (!overlay) return;
+        let low = 0;
+        let high = frames.length - 1;
+        while (low < high) {
+            const middle = (low + high + 1) >> 1;
+            if (frames[middle].t <= shownTime) low = middle;
+            else high = middle - 1;
+        }
+        const next = frames[low + 1];
+        const at = next && Math.abs(next.t - shownTime) < Math.abs(frames[low].t - shownTime) ? next.t : frames[low].t;
+        const video = Math.max(0, at / 1000 - offset);
+        if (Math.abs(video - videoSent.current) < 0.02) return;
+        videoSent.current = video;
+        fetch('http://localhost:8091/control', {
+            method: 'POST',
+            body: JSON.stringify({ time: video, paused: true }),
+        }).catch(() => undefined);
+    }, [overlay, shownTime, offset, frames]);
+
+    useEffect(() => {
+        if (!overlay) return;
+        const load = () => {
+            fetch('http://localhost:8091/marks')
+                .then((response) => response.json())
+                .then((marks: Alignment[]) => setAlignments(marks))
+                .catch(() => undefined);
+        };
+        load();
+        const timer = window.setInterval(load, 3000);
+        return () => window.clearInterval(timer);
+    }, [overlay]);
+
+    const saveAlignment = () => {
+        const camera = (window as unknown as { __replayCamera?: unknown }).__replayCamera;
+        fetch('http://localhost:8091/mark', {
+            method: 'POST',
+            body: JSON.stringify({
+                time: videoSent.current || Math.max(0, shownTime / 1000 - offset),
+                note: 'match-view',
+                params: camera,
+            }),
+        }).catch(() => undefined);
+    };
+
+    const stepVideo = (seconds: number) => {
+        setPlaying(false);
+        setTime((value) => Math.min(maxTime, Math.max(timelineStart, value + seconds * 1000)));
+    };
+
+    const jumpTo = (alignment: Alignment) => {
+        setPlaying(false);
+        setTime(Math.min(maxTime, Math.max(timelineStart, (alignment.time + offset) * 1000)));
+        setPose(alignment.params ? { ...alignment.params } : null);
+    };
+
+    const forgetAlignment = (alignment: Alignment) => {
+        fetch('http://localhost:8091/forget', {
+            method: 'POST',
+            body: JSON.stringify({ time: alignment.time }),
+        }).catch(() => undefined);
+        setAlignments((current) => current.filter((entry) => entry.time !== alignment.time));
+    };
+
     return (
         <Layout title={`Replay #${replay.id}`} wide>
             <p className="text-secondary">
@@ -302,6 +381,9 @@ export default function Replay({ replay }: { replay: Replay }) {
                         mode={cameraMode}
                         followKey={followKey}
                         segments={segmentRanges}
+                        overlay={overlay}
+                        showCars={showCars}
+                        pose={pose}
                     />
                     <div className="d-flex align-items-center gap-2 mt-3">
                         <Button
@@ -375,13 +457,80 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     {players.map((player) => (
                                         <option key={player.key} value={player.key}>
                                             {player.name}
-                                            {player.number !== undefined ? ` · #${player.number}` : ''}
+                                            {player.number !== undefined ? `  #${player.number}` : ''}
                                         </option>
                                     ))}
                                 </Input>
                             </div>
                         )}
                     </div>
+                    {overlay && (
+                        <div className="d-flex flex-wrap align-items-center gap-2 mt-2 small">
+                            <Badge color="warning" pill>
+                                video overlay
+                            </Badge>
+                            <span className="text-secondary">offset</span>
+                            <Input
+                                type="number"
+                                value={offset}
+                                onChange={(event) => setOffset(Number(event.target.value))}
+                                style={{ width: 80 }}
+                            />
+                            <span className="text-secondary">
+                                video {seconds(Math.max(0, shownTime / 1000 - offset) * 1000)}
+                            </span>
+                            <label className="text-secondary">
+                                <input
+                                    type="checkbox"
+                                    checked={showCars}
+                                    onChange={(event) => setShowCars(event.target.checked)}
+                                />{' '}
+                                cars
+                            </label>
+                            <Button size="sm" color="secondary" outline onClick={() => stepVideo(-1)}>
+                                -1s
+                            </Button>
+                            <Button size="sm" color="secondary" outline onClick={() => stepVideo(-0.5)}>
+                                -0.5s
+                            </Button>
+                            <Button size="sm" color="secondary" outline onClick={() => stepVideo(-0.1)}>
+                                -0.1s
+                            </Button>
+                            <Button size="sm" color="secondary" outline onClick={() => stepVideo(0.1)}>
+                                +0.1s
+                            </Button>
+                            <Button size="sm" color="secondary" outline onClick={() => stepVideo(0.5)}>
+                                +0.5s
+                            </Button>
+                            <Button size="sm" color="secondary" outline onClick={() => stepVideo(1)}>
+                                +1s
+                            </Button>
+                            <Button size="sm" color="secondary" outline onClick={saveAlignment}>
+                                Save alignment
+                            </Button>
+                        </div>
+                    )}
+                    {overlay && alignments.length > 0 && (
+                        <div className="d-flex flex-wrap align-items-center gap-1 mt-2 small">
+                            <span className="text-secondary">saved</span>
+                            {alignments.map((alignment) => (
+                                <span key={alignment.time} className="d-inline-flex align-items-center">
+                                    <Button size="sm" color="secondary" outline onClick={() => jumpTo(alignment)}>
+                                        {seconds(alignment.time * 1000)}
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        color="link"
+                                        className="text-danger px-1 py-0"
+                                        title="Delete this alignment"
+                                        onClick={() => forgetAlignment(alignment)}
+                                    >
+                                        ×
+                                    </Button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
                 </CardBody>
             </Card>
             {events.length > 0 && (

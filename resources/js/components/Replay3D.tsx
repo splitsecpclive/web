@@ -12,6 +12,8 @@ export interface Replay3DFrame {
     z: number;
     place: number;
     extra: number;
+    /** The game's steering axis: 127 is straight, 0 and 254 full lock. */
+    steering?: number;
 }
 
 export interface Replay3DCar {
@@ -28,12 +30,15 @@ interface WorldFrame {
     z: number;
     place: number;
     extra: number;
+    steering: number;
 }
 
 interface TrailView {
     line: THREE.Line;
     frames: WorldFrame[];
     samples: number;
+    /** The same centripetal curve the line is drawn from. */
+    curve: THREE.CatmullRomCurve3 | null;
 }
 
 interface CarView {
@@ -53,12 +58,21 @@ interface SceneView {
     setMode: (mode: CameraMode) => void;
     follow: (frames: WorldFrame[] | null, time: number) => void;
     reset: () => void;
+    restore: (pose: { x: number; y: number; z: number; yaw: number; pitch: number }) => void;
 }
 
 export type CameraMode = 'free' | 'follow';
 
 /** How many curve samples are drawn between two replay frames. */
 const TRAIL_SAMPLES = 6;
+
+/**
+ * Player and AI placeholders are car-sized, not lane-wide blocks: the grid is
+ * eight cars on a normal road, and an 8 m long box reads as a bus.
+ */
+const CAR_WIDTH = 1.9;
+const CAR_HEIGHT = 1.35;
+const CAR_LENGTH = 4.6;
 
 /**
  * The surveyed width is a minimum, not a boundary: a power play can move a
@@ -237,6 +251,7 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
                 z: path[index].z + dz,
                 place: piece[index].place,
                 extra: piece[index].extra,
+                steering: piece[index].steering ?? 127,
             });
         }
         // The branch tiles have no usable offsets in the shipped table, and the
@@ -331,6 +346,10 @@ function smooth(frames: WorldFrame[]): WorldFrame[] {
     if (frames.length < 3) return frames;
 
     const median = frames.map((frame, index) => {
+        // A held drift is the one place the raw line matters most: smoothing
+        // over half a second rounds the slide off and makes the trail drift
+        // away from the car. The packet's steering axis says when.
+        if (Math.abs(frame.steering - 127) >= 55) return frame;
         const from = Math.max(0, index - 2);
         const to = Math.min(frames.length, index + 3);
         const xs: number[] = [];
@@ -350,6 +369,7 @@ function smooth(frames: WorldFrame[]): WorldFrame[] {
     });
 
     return median.map((frame, index) => {
+        if (Math.abs(frame.steering - 127) >= 55) return frame;
         const from = Math.max(0, index - 1);
         const to = Math.min(median.length, index + 2);
         let x = 0;
@@ -381,6 +401,13 @@ function indexAt(frames: WorldFrame[], time: number): number {
     return low;
 }
 
+/** Uniform Catmull-Rom between `b` and `c`, with `a`/`d` as neighbours. */
+function catmull(a: number, b: number, c: number, d: number, t: number) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+}
+
 /** Interpolated position at `time`, or null outside the frames. */
 function positionAt(frames: WorldFrame[], time: number): THREE.Vector3 | null {
     const index = indexAt(frames, time);
@@ -388,14 +415,18 @@ function positionAt(frames: WorldFrame[], time: number): THREE.Vector3 | null {
 
     const frame = frames[index];
     const next = frames[index + 1] ?? null;
-    if (!next) return new THREE.Vector3(frame.x, frame.y + 1.2, -frame.z);
+    if (!next) return new THREE.Vector3(-frame.x, frame.y + 1.2, -frame.z);
 
     const span = Math.max(1, next.t - frame.t);
     const ratio = Math.min(1, Math.max(0, (time - frame.t) / span));
+    const before = frames[Math.max(0, index - 1)];
+    const after = frames[Math.min(frames.length - 1, index + 2)];
+    // Follow the same curve as the trail, so the marker cannot cut a corner
+    // the line rounds (or lag a sample behind it).
     return new THREE.Vector3(
-        frame.x + (next.x - frame.x) * ratio,
-        frame.y + (next.y - frame.y) * ratio + 1.2,
-        -(frame.z + (next.z - frame.z) * ratio),
+        -catmull(before.x, frame.x, next.x, after.x, ratio),
+        catmull(before.y, frame.y, next.y, after.y, ratio) + 1.2,
+        -catmull(before.z, frame.z, next.z, after.z, ratio),
     );
 }
 
@@ -404,22 +435,24 @@ function velocityAt(frames: WorldFrame[], index: number): THREE.Vector2 | null {
     const current = frames[index];
     if (!current) return null;
 
-    for (let step = 1; step <= 80; step += 1) {
+    // A short lookahead: a long one points along the chord of the next corner
+    // instead of where the car is actually going.
+    for (let step = 1; step <= 12; step += 1) {
         const next = frames[index + step];
         if (!next) break;
-        const vx = next.x - current.x;
+        const vx = -(next.x - current.x);
         const vz = -(next.z - current.z);
         const length = Math.hypot(vx, vz);
-        if (length > 1) return new THREE.Vector2(vx / length, vz / length);
+        if (length > 0.5) return new THREE.Vector2(vx / length, vz / length);
     }
 
-    for (let step = 1; step <= 80; step += 1) {
+    for (let step = 1; step <= 12; step += 1) {
         const previous = frames[index - step];
         if (!previous) break;
-        const vx = current.x - previous.x;
+        const vx = -(current.x - previous.x);
         const vz = -(current.z - previous.z);
         const length = Math.hypot(vx, vz);
-        if (length > 1) return new THREE.Vector2(vx / length, vz / length);
+        if (length > 0.5) return new THREE.Vector2(vx / length, vz / length);
     }
 
     return null;
@@ -543,9 +576,9 @@ function branchGeometry(): THREE.BufferGeometry {
         const nz = dx / length;
         const surveyed = branchWidths[`${frames[index].place}:${frames[index].extra}`];
         const width = surveyed === undefined ? 22 : Math.max(22, surveyed);
-        const half = width / 2 + Math.min(ROAD_MARGIN, width * 0.2);
-        positions.push(frames[index].x + nx * half, 0, -(frames[index].z + nz * half));
-        positions.push(frames[index].x - nx * half, 0, -(frames[index].z - nz * half));
+        const half = roadHalfWidth(width);
+        positions.push(-(frames[index].x + nx * half), 0, -(frames[index].z + nz * half));
+        positions.push(-(frames[index].x - nx * half), 0, -(frames[index].z - nz * half));
     }
     for (let index = 0; index + 1 < frames.length; index += 1) {
         const a = index * 2;
@@ -572,9 +605,11 @@ function ribbonGeometry(track: TrackModel): THREE.BufferGeometry {
         const length = Math.hypot(dx, dz) || 1;
         const nx = -dz / length;
         const nz = dx / length;
-        const half = roadHalfWidth(points[index].width);
-        positions.push(points[index].x + nx * half, points[index].y, -(points[index].z + nz * half));
-        positions.push(points[index].x - nx * half, points[index].y, -(points[index].z - nz * half));
+        // The base road keeps its surveyed width; the margin is only for the
+        // route-change branch (ranchGeometry).
+        const half = points[index].width / 2 + 2;
+        positions.push(-(points[index].x + nx * half), points[index].y, -(points[index].z + nz * half));
+        positions.push(-(points[index].x - nx * half), points[index].y, -(points[index].z - nz * half));
     }
 
     for (let index = 0; index < count; index += 1) {
@@ -593,13 +628,15 @@ function ribbonGeometry(track: TrackModel): THREE.BufferGeometry {
     return geometry;
 }
 
-function trailGeometry(frames: WorldFrame[]): { geometry: THREE.BufferGeometry; samples: number } {
-    const points = frames.map((frame) => new THREE.Vector3(frame.x, frame.y + 1.2, -frame.z));
+function trailGeometry(frames: WorldFrame[]): {
+    geometry: THREE.BufferGeometry;
+    samples: number;
+    curve: THREE.CatmullRomCurve3 | null;
+} {
+    const points = frames.map((frame) => new THREE.Vector3(-frame.x, frame.y + 1.2, -frame.z));
     const samples = points.length >= 3 ? TRAIL_SAMPLES : 1;
-    const drawn =
-        samples > 1
-            ? new THREE.CatmullRomCurve3(points, false, 'centripetal').getPoints((points.length - 1) * samples)
-            : points;
+    const curve = points.length >= 3 ? new THREE.CatmullRomCurve3(points, false, 'centripetal') : null;
+    const drawn = curve ? curve.getPoints((points.length - 1) * samples) : points;
     const positions = new Float32Array(drawn.length * 3);
     drawn.forEach((point, index) => {
         positions[index * 3] = point.x;
@@ -609,7 +646,7 @@ function trailGeometry(frames: WorldFrame[]): { geometry: THREE.BufferGeometry; 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setDrawRange(0, 0);
-    return { geometry, samples };
+    return { geometry, samples, curve };
 }
 
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
@@ -621,6 +658,9 @@ export default function Replay3D({
     mode,
     followKey,
     segments,
+    overlay = false,
+    showCars = true,
+    pose = null,
 }: {
     track: TrackModel;
     cars: Replay3DCar[];
@@ -628,6 +668,12 @@ export default function Replay3D({
     mode: CameraMode;
     followKey: string;
     segments: { start: number; end: number }[];
+    /** Development: draw the live video frame behind the scene. */
+    overlay?: boolean;
+    /** Whether the car markers are drawn at all. */
+    showCars?: boolean;
+    /** A saved camera pose to snap to. */
+    pose?: { x: number; y: number; z: number; yaw: number; pitch: number } | null;
 }) {
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
@@ -719,6 +765,32 @@ export default function Replay3D({
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#090b0e');
         scene.fog = new THREE.Fog('#090b0e', 900, 3600);
+        // Development overlay: the video frame the calibration server rendered.
+        // Swap only once the new image has loaded, so the background never
+        // flashes through an empty texture.
+        let overlayTimer = 0;
+        if (overlay) {
+            const loader = new THREE.TextureLoader();
+            let current: THREE.Texture | null = null;
+            let shot = -1;
+            const loadFrame = async () => {
+                try {
+                    const status = await fetch('http://localhost:8091/status.json').then((r) => r.json());
+                    if (status.shot === shot) return;
+                    loader.load(`http://localhost:8091/frame-dim.png?${status.shot}`, (texture) => {
+                        shot = status.shot;
+                        const previous = current;
+                        current = texture;
+                        scene.background = texture;
+                        previous?.dispose();
+                    });
+                } catch {
+                    // The calibration server is not running; keep the last frame.
+                }
+            };
+            void loadFrame();
+            overlayTimer = window.setInterval(loadFrame, 800);
+        }
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -732,7 +804,7 @@ export default function Replay3D({
 
         const camera = new THREE.PerspectiveCamera(48, element.clientWidth / element.clientHeight, 1, 12000);
 
-        const xs = track.centerline.map((point) => point.x);
+        const xs = track.centerline.map((point) => -point.x);
         const zs = track.centerline.map((point) => -point.z);
         const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
         const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
@@ -788,7 +860,10 @@ export default function Replay3D({
             const index = indexAt(frames, now);
             const a = frames[Math.max(0, index - 2)];
             const b = frames[Math.min(frames.length - 1, index + 2)];
-            let vx = b.x - a.x;
+            // World x is negated for display (the same transform as the trail),
+            // so the forward vector must be too, or the follow camera swings to
+            // the wrong side of every corner.
+            let vx = -(b.x - a.x);
             let vz = -(b.z - a.z);
             if (Math.hypot(vx, vz) < 0.5) {
                 const direction = velocityAt(frames, index);
@@ -927,6 +1002,9 @@ export default function Replay3D({
                 roughness: 0.95,
                 metalness: 0.05,
                 side: THREE.DoubleSide,
+                transparent: overlay,
+                opacity: overlay ? 0.55 : 1,
+                depthWrite: !overlay,
             }),
         );
         scene.add(ribbon);
@@ -943,10 +1021,10 @@ export default function Replay3D({
                 const length = Math.hypot(dx, dz) || 1;
                 const nx = -dz / length;
                 const nz = dx / length;
-                const half = roadHalfWidth(centerline[index].width);
+                const half = centerline[index].width / 2 + 2;
                 points.push(
                     new THREE.Vector3(
-                        centerline[index].x + nx * half * side,
+                        -(centerline[index].x + nx * half * side),
                         centerline[index].y + 0.05,
                         -(centerline[index].z + nz * half * side),
                     ),
@@ -981,6 +1059,12 @@ export default function Replay3D({
         const observer = new ResizeObserver(resize);
         observer.observe(element);
 
+        const restore = (pose: { x: number; y: number; z: number; yaw: number; pitch: number }) => {
+            camera.position.set(pose.x, pose.y, pose.z);
+            yaw = pose.yaw;
+            pitch = pose.pitch;
+        };
+
         const state: SceneView = {
             renderer,
             scene,
@@ -990,6 +1074,7 @@ export default function Replay3D({
             setMode,
             follow,
             reset,
+            restore,
             branch: null,
             branchStart: 0,
         };
@@ -1001,6 +1086,9 @@ export default function Replay3D({
                     roughness: 0.95,
                     metalness: 0.05,
                     side: THREE.DoubleSide,
+                    transparent: overlay,
+                    opacity: overlay ? 0.55 : 1,
+                    depthWrite: !overlay,
                 }),
             );
             mesh.position.y = 0.06;
@@ -1036,6 +1124,13 @@ export default function Replay3D({
                 camera.position.y = Math.max(1, Math.min(extent * 1.6, camera.position.y));
             }
 
+            (window as unknown as { __replayCamera?: unknown }).__replayCamera = {
+                x: camera.position.x,
+                y: camera.position.y,
+                z: camera.position.z,
+                yaw,
+                pitch,
+            };
             renderer.render(scene, camera);
             state.raf = requestAnimationFrame(animate);
         };
@@ -1043,6 +1138,7 @@ export default function Replay3D({
 
         return () => {
             cancelAnimationFrame(state.raf);
+            if (overlayTimer) window.clearInterval(overlayTimer);
             observer.disconnect();
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -1089,25 +1185,31 @@ export default function Replay3D({
 
         state.cars = world.map((car) => {
             const trails = car.laps.map((frames) => {
-                const { geometry, samples } = trailGeometry(frames);
+                const { geometry, samples, curve } = trailGeometry(frames);
                 const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: car.color }));
                 line.visible = false;
                 state.scene.add(line);
-                return { line, frames, samples };
+                return { line, frames, samples, curve };
             });
 
             const marker = new THREE.Group();
+            // AI cars are translucent so the road edges stay visible through
+            // them on the grid; the players' cars stay nearly solid.
+            const translucent = car.key.startsWith('car:');
             const box = new THREE.Mesh(
-                new THREE.BoxGeometry(4, 2, 8),
+                new THREE.BoxGeometry(CAR_WIDTH, CAR_HEIGHT, CAR_LENGTH),
                 new THREE.MeshStandardMaterial({
                     color: car.color,
                     emissive: new THREE.Color(car.color),
                     emissiveIntensity: 0.35,
                     roughness: 0.4,
                     metalness: 0.2,
+                    transparent: translucent,
+                    opacity: translucent ? 0.35 : 0.9,
+                    depthWrite: !translucent,
                 }),
             );
-            box.position.y = 1;
+            box.position.y = CAR_HEIGHT / 2;
             marker.add(box);
 
             marker.visible = false;
@@ -1115,11 +1217,15 @@ export default function Replay3D({
 
             return { trails, marker };
         });
-    }, [world, branch]);
+    }, [world, branch, overlay]);
 
     useEffect(() => {
         view.current?.setMode(mode);
     }, [mode]);
+
+    useEffect(() => {
+        if (pose) view.current?.restore(pose);
+    }, [pose]);
 
     useEffect(() => {
         const state = view.current;
@@ -1136,16 +1242,63 @@ export default function Replay3D({
                     return;
                 }
                 trail.line.visible = true;
+                const next = trail.frames[drawn + 1];
+                const ratio = next
+                    ? Math.min(
+                          1,
+                          Math.max(0, (time - trail.frames[drawn].t) / Math.max(1, next.t - trail.frames[drawn].t)),
+                      )
+                    : 0;
                 const total = trail.line.geometry.getAttribute('position').count;
-                trail.line.geometry.setDrawRange(0, Math.min(total, drawn * trail.samples + 1));
+                // Draw through the interpolated marker, not just the last
+                // sample behind it, so the line never trails a gap.
+                const reach = drawn * trail.samples + 1 + Math.round(ratio * trail.samples);
+                trail.line.geometry.setDrawRange(0, Math.min(total, reach));
             });
 
-            const position = positionAt(car.smoothed, time);
-            viewCar.marker.visible = position !== null;
+            // Ride the same curve as the drawn trail: any position that is
+            // interpolated differently cuts corners and looks like drift.
+            let position: THREE.Vector3 | null = null;
+            let direction: THREE.Vector2 | null = null;
+            const active = viewCar.trails.find(
+                (trail) =>
+                    trail.curve &&
+                    trail.frames.length > 1 &&
+                    time >= trail.frames[0].t &&
+                    time <= trail.frames[trail.frames.length - 1].t,
+            );
+            if (active?.curve) {
+                const index = indexAt(active.frames, time);
+                const next = active.frames[index + 1];
+                const ratio = next
+                    ? Math.min(
+                          1,
+                          Math.max(0, (time - active.frames[index].t) / Math.max(1, next.t - active.frames[index].t)),
+                      )
+                    : 0;
+                const u = Math.min(1, Math.max(0, (index + ratio) / (active.frames.length - 1)));
+                position = active.curve.getPoint(u);
+                const tangent = active.curve.getTangent(u);
+                if (Math.hypot(tangent.x, tangent.z) > 1e-4) {
+                    direction = new THREE.Vector2(tangent.x, tangent.z);
+                }
+            }
+            if (!position) position = positionAt(car.smoothed, time);
+            if (!direction) direction = velocityAt(car.smoothed, indexAt(car.smoothed, time));
+            viewCar.marker.visible = showCars && position !== null;
             if (position) {
                 viewCar.marker.position.set(position.x, position.y - 1.2, position.z);
-                const direction = velocityAt(car.smoothed, indexAt(car.smoothed, time));
-                if (direction) viewCar.marker.rotation.y = Math.atan2(direction.x, direction.y);
+                if (direction) {
+                    // The steering byte tells the drift side: 127 is straight,
+                    // 0 and 254 are full lock. A sliding car's nose points into
+                    // the slide, not along its velocity, so angle the box the
+                    // way the wheel is turned.
+                    const steeringFrames = active?.frames ?? car.smoothed;
+                    const frame = steeringFrames[indexAt(steeringFrames, time)];
+                    const centered = ((frame?.steering ?? 127) - 127) / 127;
+                    const slip = Math.abs(centered) > 0.25 ? -centered * 0.3 : 0;
+                    viewCar.marker.rotation.y = Math.atan2(direction.x, direction.y) + slip;
+                }
             }
         });
 
@@ -1153,7 +1306,7 @@ export default function Replay3D({
 
         const followed = world.find((car) => car.key === followKey);
         state.follow(followed?.smoothed ?? null, time);
-    }, [time, world, followKey, mode]);
+    }, [time, world, followKey, mode, showCars]);
 
     return (
         <div style={{ position: 'relative', width: '100%', height: 560, borderRadius: 6, overflow: 'hidden' }}>
