@@ -502,7 +502,9 @@ fn replay() -> Value {
             { "pid": 5000, "name": "Racer_One", "car": "Musclecar_01" }
         ],
         "frames": [
-            { "t": 0, "sender": 5000, "car": 7, "x": 1.0, "y": 2.0, "z": 3.0, "steering": 127, "place": 2 }
-        ]
+            { "t": 0, "sender": 5000, "car": 7, "x": 1.0, "y": 2.0, "z": 3.0, "steering": 127, "place": 2, "extra": 0 }
+        ],
+        "events": [],
+        "cars": []
     })
 }
