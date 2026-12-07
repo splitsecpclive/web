@@ -51,6 +51,8 @@ interface TrailView {
 interface CarView {
     trails: TrailView[];
     marker: THREE.Group;
+    /** A vertical post from the car down to the road, to show the height offset. */
+    drop: THREE.Mesh;
 }
 
 interface SceneView {
@@ -1726,6 +1728,9 @@ export default function Replay3D({
                 const materials = Array.isArray(trail.line.material) ? trail.line.material : [trail.line.material];
                 for (const material of materials) material.dispose();
             }
+            state.scene.remove(car.drop);
+            car.drop.geometry.dispose();
+            (car.drop.material as THREE.Material).dispose();
             state.scene.remove(car.marker);
             car.marker.traverse((object) => {
                 if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
@@ -1789,7 +1794,22 @@ export default function Replay3D({
             marker.visible = false;
             state.scene.add(marker);
 
-            return { trails, marker };
+            // A thin post, not a Line: WebGL ignores line width, and this has to
+            // be readable from a few hundred metres away.
+            const drop = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.1, 1.1, 1, 12, 1, true),
+                new THREE.MeshBasicMaterial({
+                    color: 0xff2fa0,
+                    depthTest: false,
+                    depthWrite: false,
+                    side: THREE.DoubleSide,
+                }),
+            );
+            drop.renderOrder = 6;
+            drop.visible = false;
+            state.scene.add(drop);
+
+            return { trails, marker, drop };
         });
     }, [world, branch]);
 
@@ -1940,6 +1960,37 @@ export default function Replay3D({
             viewCar.marker.visible = position !== null;
             if (position) {
                 viewCar.marker.position.set(position.x, position.y - 1.2, position.z);
+                // Drop line: straight down to the nearest surveyed road height,
+                // so an offset between car and road is obvious in any view.
+                if (heightMap) {
+                    let roadY = null;
+                    let nearest = Number.POSITIVE_INFINITY;
+                    for (const path of [track.centerline, branchPath]) {
+                        for (const point of path) {
+                            const dx = -point.x - position.x;
+                            const dz = -point.z - position.z;
+                            const distance = dx * dx + dz * dz;
+                            if (distance < nearest) {
+                                nearest = distance;
+                                roadY = point.y;
+                            }
+                        }
+                    }
+                    if (roadY !== null && Math.abs(position.y - roadY) > 0.3) {
+                        const height = Math.abs(position.y - roadY);
+                        viewCar.drop.position.set(
+                            position.x,
+                            (position.y + roadY) / 2,
+                            position.z,
+                        );
+                        viewCar.drop.scale.set(1, height, 1);
+                        viewCar.drop.visible = true;
+                    } else {
+                        viewCar.drop.visible = false;
+                    }
+                } else {
+                    viewCar.drop.visible = false;
+                }
                 viewCar.marker.traverse((object) => {
                     if (!(object instanceof THREE.Mesh)) return;
                     const material = object.material as THREE.MeshStandardMaterial;
