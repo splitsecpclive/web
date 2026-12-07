@@ -96,10 +96,23 @@ A race where nobody moves for the first ~5 s (once with AIs, once without) puts
 every slot's real tile and offset in the replay, which is the cheapest way to
 settle both.
 
+There is also a **reconstruction seam at the start**: the grid straddles the
+tiles before and after the line, and the reconstruction's lap begins at the
+grid, not at the line. The loop closure error (~50 m on Downtown) is therefore
+largest exactly where the grid is drawn, and the last ribbon quad stretches
+across it. A start-region survey with one clean run per edge removes it. A green
+ring used to mark "the start" there has been removed: it marked the seam, not
+the game's line, which is why it sat beside the road.
+
 ## Race positions (estimate)
 
 `progressOf` projects each mapped frame onto the centreline (segment
-projection, not just nearest point) and counts laps at the seam. A car on the
+projection, not just nearest point) for the arc, but counts **laps from the
+matched tile index**: a lap boundary is the tile index wrapping from the end of
+the lap back to the start tile. Counting laps from the arc itself did not work:
+a jump of more than half a lap counted as a crossing, and the mapped positions
+jump 10-40 m at every tile change, so a car standing still on the grid gained
+laps (match 82's parked car ended up 225 m and three laps ahead). A car on the
 grid behind the line starts at a small negative value. `Replay3D` ranks by the
 interpolated progress: distance behind the leader = metres / the leader's
 current speed. The panel is labelled **EST. POSITIONS** because it is not yet

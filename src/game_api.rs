@@ -133,6 +133,9 @@ pub struct ReplayCar {
 pub struct Replay {
     pub id: i64,
     pub cell: f32,
+    /// The track byte from the tunnel, 0-14; absent when the host never sent it.
+    #[serde(default)]
+    pub track: Option<i16>,
     pub players: Vec<MatchPlayer>,
     pub frames: Vec<ReplayFrame>,
     #[serde(default)]

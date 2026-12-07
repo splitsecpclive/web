@@ -35,6 +35,8 @@ interface WorldFrame {
     place: number;
     extra: number;
     steering: number;
+    /** The lap position the frame was matched to, or null when it is unknown. */
+    tile: number | null;
 }
 
 interface TrailView {
@@ -264,6 +266,7 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
                 place: piece[index].place,
                 extra: piece[index].extra,
                 steering: piece[index].steering ?? 127,
+                tile: ends[index],
             });
         }
         // The branch tiles have no usable offsets in the shipped table, and the
@@ -494,12 +497,13 @@ function centrelineOf(track: TrackModel): Centreline {
 }
 
 /**
- * How far along the lap each frame is, in metres. The lap count goes up when
- * the car crosses the start line, so a wreck reset moves the value back and a
- * race position can be read straight from it. A car waiting on the grid behind
- * the line starts at a small negative value, not almost a lap ahead.
+ * How far along the race each frame is, in metres. The lap comes from the
+ * matched tile index wrapping past the start tile, not from the arc: the arc
+ * jumps at every tile change, so a car standing still near the line used to
+ * gain laps. A car waiting on the grid behind the line starts at a small
+ * negative value, not almost a lap ahead.
  */
-function progressOf(frames: WorldFrame[], centre: Centreline): number[] {
+function progressOf(frames: WorldFrame[], centre: Centreline, tiles: number): number[] {
     const { points, arc, length } = centre;
     const count = points.length;
     if (!count || !length || !frames.length) return frames.map(() => 0);
@@ -544,20 +548,26 @@ function progressOf(frames: WorldFrame[], centre: Centreline): number[] {
 
     const out: number[] = [];
     let index = nearest(frames[0].x, frames[0].z, 0, count);
-    let previous: number | null = null;
     let lap = 0;
+    let previousTile: number | null = null;
+    let first = true;
     for (const frame of frames) {
         index = nearest(frame.x, frame.z, index, 12);
         // A reset leaves the car far from the last point; look at the whole lap.
         if (Math.hypot(points[index].x - frame.x, points[index].z - frame.z) > 80) {
             index = nearest(frame.x, frame.z, 0, count);
         }
-        const value = along(frame.x, frame.z, index);
-        if (previous === null) lap = value > length / 2 ? -1 : 0;
-        else if (value - previous < -length / 2) lap += 1;
-        else if (value - previous > length / 2) lap -= 1;
-        out.push(lap * length + value);
-        previous = value;
+        if (frame.tile !== null) {
+            if (first) {
+                // A car on the grid behind the line is on the lap before the first.
+                lap = frame.tile > tiles * 0.6 ? -1 : 0;
+                first = false;
+            } else if (previousTile !== null && previousTile > tiles * 0.6 && frame.tile < tiles * 0.4) {
+                lap += 1;
+            }
+            previousTile = frame.tile;
+        }
+        out.push(lap * length + along(frame.x, frame.z, index));
     }
     return out;
 }
@@ -711,7 +721,7 @@ export default function Replay3D({
             if (smoothed.length && frames.length && smoothed[smoothed.length - 1].t < frames[frames.length - 1].t) {
                 smoothed.push({ ...smoothed[smoothed.length - 1], t: frames[frames.length - 1].t });
             }
-            return { ...car, frames, smoothed, laps, progress: progressOf(smoothed, centre) };
+            return { ...car, frames, smoothed, laps, progress: progressOf(smoothed, centre, track.tiles.length) };
         });
     }, [cars, track, segments]);
 
@@ -1012,17 +1022,6 @@ export default function Replay3D({
         const grid = new THREE.GridHelper(extent * 1.6, 32, 0x1f2a36, 0x141c26);
         grid.position.set(cx, -0.2, cz);
         scene.add(grid);
-
-        const start = track.centerline[0];
-        if (start) {
-            const ring = new THREE.Mesh(
-                new THREE.RingGeometry(8, 11, 32),
-                new THREE.MeshBasicMaterial({ color: 0x198754, side: THREE.DoubleSide }),
-            );
-            ring.rotation.x = -Math.PI / 2;
-            ring.position.set(start.x, start.y + 0.1, -start.z);
-            scene.add(ring);
-        }
 
         const resize = () => {
             const width = element.clientWidth;
