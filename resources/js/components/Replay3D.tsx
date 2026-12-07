@@ -567,7 +567,15 @@ function progressOf(frames: WorldFrame[], centre: Centreline, tiles: number): nu
             }
             previousTile = frame.tile;
         }
-        out.push(lap * length + along(frame.x, frame.z, index));
+        let value = along(frame.x, frame.z, index);
+        // Near the seam the projection can land on the wrong end of the lap: the
+        // car is 20 m behind the line but the nearest centreline point is 20 m
+        // after it. Take the copy of the arc nearest the tile the car reported.
+        if (frame.tile !== null && tiles > 0) {
+            const expected = (frame.tile / tiles) * length;
+            value += Math.round((expected - value) / length) * length;
+        }
+        out.push(lap * length + value);
     }
     return out;
 }
