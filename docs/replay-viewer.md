@@ -33,9 +33,10 @@ car numbers. They drive the kill feed and break the trails.
 `world = local + T[(place, extra)]`. The tile frames share one orientation;
 only their origins differ. The table shipped in
 `web/resources/js/lib/tracks/downtown.ts` is the match-87 survey (217 tiles,
-187 centreline points, 3.75 km a lap), rebuilt from the clean left and right
-laps described in `server/docs/track-reconstruction.md`. Both laps are chained:
-the right lap's tiles that the left never visits are inserted in lap order.
+191 centreline points, 3.82 km a lap), rebuilt from the clean left and right
+laps described in `server/docs/track-reconstruction.md`. Each tile's transform
+is the average of the two laps' chains where both visit it, and the centreline
+is sampled along the pairs, so both laps sit at half the surveyed width from it.
 
 which model the page uses comes from the match's own `track` byte (0-14, the
 host's lobby message), through the registry in
@@ -75,6 +76,11 @@ centreline, the mapped cars sit about 9 m off it on average.
 
 Known limits: missing keys are only interpolated, and the table itself carries
 the reconstruction's errors (below).
+
+A car's data is cut at **its own finish**: once it crosses the line for the last
+lap the game hands it to the AI and keeps sending positions while the AI drives
+it away, which drew a square into the middle of the map. `Replay3D` stops each
+car at the frame where its progress reaches the race distance.
 
 ## Start grid
 

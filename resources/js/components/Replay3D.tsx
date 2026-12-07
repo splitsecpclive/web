@@ -89,11 +89,10 @@ const ROAD_MARGIN = 3.5;
 
 /**
  * The stored width is the spread between the clean left and right reference
- * runs, not one carriageway. Measured against the game frames it is about 2.5
- * times the road the cars actually use, so the viewer draws 40 % of it and
- * never less than a two-lane road.
+ * runs, i.e. centreline to centreline, so it is the road's width: the viewer
+ * draws all of it, plus a small margin for a car on the very edge.
  */
-const ROAD_WIDTH_SCALE = 0.4;
+const ROAD_WIDTH_SCALE = 1.0;
 const MIN_ROAD_WIDTH = 8;
 
 function roadHalfWidth(width: number) {
@@ -729,7 +728,22 @@ export default function Replay3D({
             if (smoothed.length && frames.length && smoothed[smoothed.length - 1].t < frames[frames.length - 1].t) {
                 smoothed.push({ ...smoothed[smoothed.length - 1], t: frames[frames.length - 1].t });
             }
-            return { ...car, frames, smoothed, laps, progress: progressOf(smoothed, centre, track.tiles.length) };
+            const progress = progressOf(smoothed, centre, track.tiles.length);
+            // The game hands the car to the AI once it crosses the line for the
+            // last lap, and keeps sending positions while it drives away. Cut
+            // the car's data at its own finish: everything after that is not the
+            // player driving.
+            const finishAt = (track.laps || 1) * centre.length;
+            let crossing = progress.findIndex((value) => value >= finishAt);
+            if (crossing < 0) crossing = progress.length;
+            const finishTime = crossing < smoothed.length ? smoothed[crossing].t : Number.POSITIVE_INFINITY;
+            return {
+                ...car,
+                frames: frames.filter((frame) => frame.t <= finishTime),
+                smoothed: smoothed.slice(0, crossing + 1),
+                laps,
+                progress: progress.slice(0, crossing + 1),
+            };
         });
     }, [cars, track, segments]);
 
