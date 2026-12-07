@@ -33,23 +33,8 @@ from pathlib import Path
 MAX_JUMP = 45.0  # metres between two car updates about a quarter second apart
 MODEL = Path("resources/js/lib/tracks/downtown.ts")
 EXTRAS = Path("resources/js/lib/tracks/downtownExtras.ts")
-BRANCH = Path("resources/js/lib/tracks/branch.ts")
-
-BRANCH_ORDER = (
-    [(39, 0)]
-    + [(place, 0) for place in range(231, 240)]
-    + [(place, 1) for place in range(22, 29)]
-    + [(place, 0) for place in range(93, 99)]
-    + [(place, 0) for place in range(89, 93)]
-    + [(place, 0) for place in range(217, 227)]
-    + [(place, 0) for place in range(205, 209)]
-    + [(place, 0) for place in range(201, 205)]
-    + [(place, 0) for place in range(154, 160)]
-    + [(place, 0) for place in range(161, 164)]
-    + [(211, 0)]
-    + [(place, 0) for place in range(212, 217)]
-    + [(19, 0), (106, 0)]
-)
+BRANCH = Path('resources/js/lib/tracks/branch.ts')
+BRANCH_WIDTHS = Path('resources/js/lib/tracks/branchWidth.ts')
 
 
 def read_model(path: Path) -> dict[tuple[int, int], tuple[float, float, float]]:
@@ -106,13 +91,15 @@ def derive(model, segments):
                     "a": key_a,
                     "b": key_b,
                     "delta": (end[1] - start[1], end[2] - start[2], end[3] - start[3]),
-                    "landing": (start[1], start[2], start[3]),
                     "used": True,
                 }
             )
+    all_keys = {t["a"] for t in transitions} | {t["b"] for t in transitions}
+    new_keys = sorted(all_keys - set(model))
 
-    def solve():
+    def solve(iterations=300):
         resolved = dict(model)
+        # Seed the new tiles from whichever neighbour is already known.
         for _ in range(50):
             votes = collections.defaultdict(list)
             for t in transitions:
@@ -132,6 +119,33 @@ def derive(model, segments):
                     resolved[key] = tuple(
                         statistics.median(v[i] for v in values) for i in range(3)
                     )
+        # Then refine every new tile against all of its boundaries at once, so one
+        # noisy crossing cannot drag a tile away from its neighbours. The model's
+        # tiles stay pinned.
+        for _ in range(iterations):
+            change = 0.0
+            for key in new_keys:
+                if key not in resolved:
+                    continue
+                values = []
+                for t in transitions:
+                    if not t["used"]:
+                        continue
+                    dx, dy, dz = t["delta"]
+                    if t["a"] == key and t["b"] in resolved:
+                        bx, by, bz = resolved[t["b"]]
+                        values.append((bx - dx, by - dy, bz - dz))
+                    elif t["b"] == key and t["a"] in resolved:
+                        ax, ay, az = resolved[t["a"]]
+                        values.append((ax + dx, ay + dy, az + dz))
+                if not values:
+                    continue
+                mean = tuple(sum(v[i] for v in values) / len(values) for i in range(3))
+                old = resolved[key]
+                resolved[key] = mean
+                change = max(change, math.hypot(mean[0] - old[0], mean[2] - old[2]))
+            if change < 0.01:
+                break
         return resolved
 
     resolved = solve()
@@ -183,39 +197,120 @@ def write_extras(model, resolved, path: Path):
     print(f"{len(rows)} extra tiles -> {path}")
 
 
-def write_branch(segments, resolved, path: Path):
-    samples: dict[tuple[int, int], list[tuple[float, float, float]]] = collections.defaultdict(list)
-    for runs in segments.values():
-        for key, points in runs:
-            if key not in resolved or not points:
-                continue
-            tx, ty, tz = resolved[key]
-            middle = points[len(points) // 2]
-            samples[key].append((middle[1] + tx, middle[2] + ty, middle[3] + tz))
+def clean_branch_passes(cars, resolved):
+    """Clean driven windows from tile 39 through 231 to 106, split by side.
 
-    points = []
-    for key in BRANCH_ORDER:
-        if key not in resolved:
+    The switch drops a tower to the right of the old road and the route crosses
+    it on jumps; the two reference runs take the left and the right of it, which
+    is the same left/right pair the main track's width was surveyed from.
+    """
+    left = right = None
+    for frames in cars.values():
+        frames.sort()
+        for start, frame in enumerate(frames):
+            if frame[1] != (39, 0):
+                continue
+            middle = start
+            while middle < len(frames) and frames[middle][1] != (231, 0):
+                middle += 1
+            if middle == len(frames) or frames[middle][0] - frames[start][0] > 30_000:
+                continue
+            end = middle
+            while end < len(frames) and frames[end][1] != (106, 0):
+                end += 1
+            if end == len(frames) or frames[end][0] - frames[middle][0] > 120_000:
+                continue
+            world = []
+            previous = None
+            clean = True
+            for time, key, x, y, z in frames[start : end + 1]:
+                if key not in resolved:
+                    clean = False
+                    break
+                tx, ty, tz = resolved[key]
+                point = (x + tx, y + ty, z + tz, key)
+                if previous is not None and math.hypot(point[0] - previous[0], point[2] - previous[2]) > MAX_JUMP:
+                    clean = False
+                    break
+                world.append(point)
+                previous = point
+            if not clean:
+                continue
+            places = {point[3][0] for point in world}
+            if 32 in places:
+                if left is None or len(world) > len(left):
+                    left = world
+            elif 22 in places:
+                if right is None or len(world) > len(right):
+                    right = world
+    return left, right
+
+
+def _nearest(point, others):
+    best = None
+    best_distance = math.inf
+    for other in others:
+        distance = math.hypot(other[0] - point[0], other[2] - point[2])
+        if distance < best_distance:
+            best_distance = distance
+            best = other
+    return best, best_distance
+
+
+def write_branch(cars, resolved, path: Path, widths_path: Path):
+    left, right = clean_branch_passes(cars, resolved)
+    if right is None:
+        print("no clean branch pass; branch.ts left alone")
+        return
+    reference = left if left else right
+
+    # The centreline sits between the two lines; the width is their separation.
+    centre = []
+    distances = []
+    for point in right:
+        other, distance = _nearest(point, reference)
+        if other is None:
             continue
-        values = samples.get(key) or [resolved[key]]
-        points.append(
+        centre.append(((point[0] + other[0]) / 2, (point[1] + other[1]) / 2, (point[2] + other[2]) / 2, point[3]))
+        distances.append(distance)
+
+    # Smooth the centre so nearest-point matching cannot zigzag it.
+    smoothed = []
+    for index in range(len(centre)):
+        window = centre[max(0, index - 3) : index + 4]
+        smoothed.append(
             (
-                statistics.median(v[0] for v in values),
-                statistics.median(v[1] for v in values),
-                statistics.median(v[2] for v in values),
-                key[0],
-                key[1],
+                sum(p[0] for p in window) / len(window),
+                sum(p[1] for p in window) / len(window),
+                sum(p[2] for p in window) / len(window),
+                centre[index][3],
             )
         )
+
+    points = []
+    previous = None
+    for index, point in enumerate(smoothed):
+        if previous is None or math.hypot(point[0] - previous[0], point[2] - previous[2]) >= 2.5:
+            points.append(point)
+            previous = point
+    if points[-1] != smoothed[-1]:
+        points.append(smoothed[-1])
+
+    # Width per tile the ribbon is drawn through: the median separation there.
+    by_place: dict[tuple[int, int], list[float]] = collections.defaultdict(list)
+    for point, distance in zip(centre, distances):
+        by_place[point[3]].append(distance)
 
     length = sum(math.hypot(b[0] - a[0], b[2] - a[2]) for a, b in zip(points, points[1:]))
     ys = [p[1] for p in points]
     lines = [
-        "// The route-change branch, rebuilt from a race. The tile order is the one the",
-        "// cars drove through it; each point is the median position a car held inside",
-        "// that tile, so the path carries its elevation. The jump right after the branch",
-        "// opens respawns cars (tiles 32-38 are respawn spots), and respawn jumps are",
-        "// left out of the medians.",
+        "// The route-change branch, rebuilt from the clean left and right runs of",
+        "// match 93. The switch drops a tower to the right of the old road: the route",
+        "// runs its top as a straight, crosses it on jumps over the buildings beside",
+        "// the old road and over its bend, then rejoins after a U-bend and a left turn.",
+        "// The two reference lines are 15-30 m apart; this is the centreline between",
+        "// them, and the width is that separation. The jumps are why the elevation",
+        "// swings and why a bad landing respawns a car (tiles 32-38 are respots).",
         "//",
         "// Generated by scripts/derive_tiles.py; do not edit by hand.",
         "export interface BranchPoint {",
@@ -228,11 +323,25 @@ def write_branch(segments, resolved, path: Path):
         "",
         "export const branchPath: BranchPoint[] = [",
     ]
-    for x, y, z, place, extra in points:
-        lines.append(f"    {{ x: {x:.1f}, y: {y:.1f}, z: {z:.1f}, place: {place}, extra: {extra} }},")
+    for x, y, z, key in points:
+        lines.append(f"    {{ x: {x:.1f}, y: {y:.1f}, z: {z:.1f}, place: {key[0]}, extra: {key[1]} }},")
     lines += ["];", ""]
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"{len(points)} branch points, {length:.0f} m, y {min(ys):.1f}..{max(ys):.1f} -> {path}")
+
+    width_lines = [
+        "// Measured spread of the left and right runs on the route-change branch,",
+        "// per tile key, in metres: the distance between the two surveyed lines, so",
+        "// the viewer can draw the whole road. Generated by scripts/derive_tiles.py.",
+        "export const branchWidths: Record<string, number> = {",
+    ]
+    for key in sorted(by_place):
+        values = by_place[key]
+        width = statistics.median(values)
+        width_lines.append(f"    '{key[0]}:{key[1]}': {max(6.0, min(45.0, width)):.1f},")
+    width_lines += ["};", ""]
+    widths_path.write_text("\n".join(width_lines), encoding="utf-8", newline="\n")
+    print(f"{len(by_place)} branch widths -> {widths_path}")
 
 
 def main() -> None:
@@ -243,7 +352,7 @@ def main() -> None:
     segments = segments_of(cars)
     resolved = derive(model, segments)
     write_extras(model, resolved, EXTRAS)
-    write_branch(segments, resolved, BRANCH)
+    write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS)
 
 
 if __name__ == "__main__":
