@@ -762,6 +762,9 @@ export default function Replay3D({
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
     const speedRef = useRef(2.5);
+    // The hash is written from the render loop; it reads the playhead from here.
+    const timeRef = useRef(time);
+    timeRef.current = time;
     const [speedLabel, setSpeedLabel] = useState('2.50x');
     const [locked, setLocked] = useState(false);
     const [hint, setHint] = useState(false);
@@ -909,6 +912,23 @@ export default function Replay3D({
             (target.y - camera.position.y) /
                 Math.max(1, new THREE.Vector3().subVectors(target, camera.position).length()),
         );
+        // A screenshot's camera can be reproduced exactly: ?camera=x,y,z,yaw,pitch
+        // takes the numbers the readout shows, in scene space and degrees.
+        const applyCamera = (x: number, y: number, z: number, yawDegrees: number, pitchDegrees: number) => {
+            camera.position.set(x, y, z);
+            yaw = (yawDegrees * Math.PI) / 180;
+            pitch = (pitchDegrees * Math.PI) / 180;
+            camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+        };
+        const requestedCamera = new URLSearchParams(window.location.search).get('camera')
+            ?? new URLSearchParams(window.location.hash.replace(/^#/, '')).get('camera');
+        if (requestedCamera) {
+            const values = requestedCamera.split(',').map(Number);
+            if (values.length === 5 && values.every(Number.isFinite)) {
+                applyCamera(values[0], values[1], values[2], values[3], values[4]);
+            }
+        }
+        (window as unknown as { __replaySetCamera?: unknown }).__replaySetCamera = applyCamera;
         const keys = new Set<string>();
         let cameraMode: CameraMode = 'free';
         let followSnap = false;
@@ -1481,9 +1501,43 @@ export default function Replay3D({
         const forward = new THREE.Vector3();
         const right = new THREE.Vector3();
         const up = new THREE.Vector3();
+        // The view is put into the hash once it has been still for half a second,
+        // so a refresh or a copied link opens on the same camera and playhead.
+        let settledAt = previous;
+        let lastTime = timeRef.current;
+        let lastCamera = { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw, pitch };
+        let writtenHash = '';
         const animate = (now: number) => {
             const delta = Math.min(0.1, (now - previous) / 1000);
             previous = now;
+            if (timeRef.current !== lastTime) {
+                lastTime = timeRef.current;
+                settledAt = now;
+            }
+            if (
+                Math.abs(camera.position.x - lastCamera.x) > 1e-3 ||
+                Math.abs(camera.position.y - lastCamera.y) > 1e-3 ||
+                Math.abs(camera.position.z - lastCamera.z) > 1e-3 ||
+                Math.abs(yaw - lastCamera.yaw) > 1e-5 ||
+                Math.abs(pitch - lastCamera.pitch) > 1e-5
+            ) {
+                lastCamera = { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw, pitch };
+                settledAt = now;
+            }
+            if (now - settledAt > 500) {
+                const signature =
+                    `${Math.round(timeRef.current)}|${camera.position.x.toFixed(1)},${camera.position.y.toFixed(1)},` +
+                    `${camera.position.z.toFixed(1)},${yaw.toFixed(5)},${pitch.toFixed(5)}`;
+                if (signature !== writtenHash) {
+                    writtenHash = signature;
+                    const hash =
+                        `#t=${Math.round(timeRef.current)}` +
+                        `&camera=${camera.position.x.toFixed(1)},${camera.position.y.toFixed(1)},` +
+                        `${camera.position.z.toFixed(1)},${((yaw * 180) / Math.PI).toFixed(0)},` +
+                        `${((pitch * 180) / Math.PI).toFixed(0)}`;
+                    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
+                }
+            }
 
             if (cameraMode === 'free') {
                 camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));

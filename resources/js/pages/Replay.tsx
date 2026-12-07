@@ -152,9 +152,12 @@ export default function Replay({ replay }: { replay: Replay }) {
     );
     const timelineStart = segments[0]?.start ?? 0;
     const timelineEnd = segments[segments.length - 1]?.end ?? 0;
-    // A link can open the replay at a moment: ?t=<milliseconds>.
+    // A link can open the replay at a moment: #t=<milliseconds> (the viewer keeps
+    // the hash current), or ?t= for older links.
     const requestedTime = useMemo(() => {
-        const value = Number(new URLSearchParams(window.location.search).get('t'));
+        const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        const raw = hash.get('t') ?? new URLSearchParams(window.location.search).get('t');
+        const value = Number(raw);
         return Number.isFinite(value) && value > 0 ? value : null;
     }, []);
     const [time, setTime] = useState(timelineStart);
