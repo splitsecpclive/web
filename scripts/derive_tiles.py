@@ -382,8 +382,9 @@ def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, mode
         "export const branchWidths: Record<string, number> = {",
     ]
     for key in sorted(by_place):
-        values = by_place[key]
-        width = statistics.median(values)
+        # Widest separation seen in that tile: every cleanly driven line is road,
+        # and the branch's two reference runs differ by up to 20 m.
+        width = max(by_place[key])
         width_lines.append(f"    '{key[0]}:{key[1]}': {max(6.0, min(45.0, width)):.1f},")
     width_lines += ["};", ""]
     widths_path.write_text("\n".join(width_lines), encoding="utf-8", newline="\n")
