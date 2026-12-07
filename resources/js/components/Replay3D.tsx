@@ -1763,7 +1763,7 @@ export default function Replay3D({
             });
         }
 
-        state.cars = world.map((car, carIndex) => {
+        state.cars = world.map((car) => {
             const trails = car.laps.map((frames) => {
                 const { geometry, samples, curve } = trailGeometry(frames);
                 // Flat car colour by default; the elevation ramp in height mode.
@@ -1779,21 +1779,10 @@ export default function Replay3D({
                 geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
                 geometry.userData.baseColours = baseColours;
                 geometry.userData.heightColours = heightColours;
-                // The second car's trail is dashed: these two cars can pick the
-                // same colour, and two identical lines are unreadable.
-                const dashed = carIndex % 2 === 1;
                 const line = new THREE.Line(
                     geometry,
-                    dashed
-                        ? new THREE.LineDashedMaterial({
-                              color: 0xffffff,
-                              vertexColors: true,
-                              dashSize: 5,
-                              gapSize: 3,
-                          })
-                        : new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true }),
+                    new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true }),
                 );
-                if (dashed) line.computeLineDistances();
                 line.visible = false;
                 state.scene.add(line);
                 return { line, frames, samples, curve };

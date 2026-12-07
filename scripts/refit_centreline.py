@@ -75,8 +75,11 @@ def main() -> None:
             widths.append(None)
             continue
         offsets.sort()
-        low = offsets[int(len(offsets) * 0.1)]
-        high = offsets[int(len(offsets) * 0.9)]
+        # The road has to cover every line that was actually driven: in the
+        # jumping section a lap can hug the edge much further out than the rest,
+        # so take the envelope rather than a trimmed percentile.
+        low = offsets[0]
+        high = offsets[-1]
         shifts.append(((low + high) / 2 * nx, (low + high) / 2 * nz))
         widths.append(high - low)
 

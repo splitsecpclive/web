@@ -197,7 +197,7 @@ def write_extras(model, resolved, path: Path):
     print(f"{len(rows)} extra tiles -> {path}")
 
 
-def clean_branch_passes(cars, resolved):
+def clean_branch_passes(cars, resolved, surveyed):
     """Clean driven windows from tile 39 through 231 to 106, split by side.
 
     The switch drops a tower to the right of the old road and the route crosses
@@ -220,6 +220,13 @@ def clean_branch_passes(cars, resolved):
                 end += 1
             if end == len(frames) or frames[end][0] - frames[middle][0] > 120_000:
                 continue
+            # Past the rejoin the switch keeps the route on `extra 1` tiles that
+            # sit elsewhere on the map; the branch runs over them until the
+            # route returns to a surveyed extra-0 tile (place 82 in match 93).
+            for index in range(end + 1, len(frames)):
+                if frames[index - 1][1][1] == 1 and frames[index][1][1] == 0 and frames[index][1] in surveyed:
+                    end = index - 1
+                    break
             world = []
             previous = None
             clean = True
@@ -295,8 +302,8 @@ def blend_into_road(points, road, head=8, tail=18):
     return [tuple(point) for point in out]
 
 
-def write_branch(cars, resolved, path: Path, widths_path: Path, centreline) -> bool:
-    left, right = clean_branch_passes(cars, resolved)
+def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, model) -> bool:
+    left, right = clean_branch_passes(cars, resolved, set(model))
     if right is None:
         print("no clean branch pass in this race")
         return False
@@ -398,7 +405,7 @@ def main() -> None:
     resolved = derive(model, segments)
     write_extras(model, resolved, EXTRAS)
     for cars in races:
-        if write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(MODEL)):
+        if write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(MODEL), model):
             break
 
 
