@@ -10,8 +10,11 @@ edges miss both.
 
 Here each node gets its own road edges from the positions recorded on it:
 
-* links: node pairs crossed at least MIN_CROSSINGS times, at most MAX_LINK
-  metres apart (longer jumps are respawns);
+* links: node pairs crossed cleanly at least MIN_CROSSINGS times: the car's
+  jump in position matches its own motion between the two updates
+  (velocity times the clock difference, as solve_tiles.py measures it) to
+  within MAX_MISMATCH metres. A respawn jumps without that motion; links can
+  be any length (the game's run up to 167 m);
 * direction at a node: the mean of its links in and out, flattened;
 * edges: within the largest group of positions with no empty gap across
   the road (trim_strays: a barrier splits the groups), the 0.5th and 99.5th percentiles
@@ -39,7 +42,7 @@ import derive_tiles  # noqa: E402
 import solve_tiles  # noqa: E402
 
 MIN_CROSSINGS = 3
-MAX_LINK = 60.0  # metres between linked nodes
+MAX_MISMATCH = 6.0  # metres a crossing's jump may differ from the car's own motion
 MIN_SAMPLES = 40  # positions a node needs for measured edges
 STRAY_GAP = 2.5  # metres of empty road that set a few positions apart
 HALF_CAR = 1.0  # metres from a car's centre to its side
@@ -81,12 +84,18 @@ def main() -> None:
     tiles = {**read_extras(derive_tiles.EXTRAS), **derive_tiles.read_model(derive_tiles.MODEL)}
     origin = {key: np.array(value) for key, value in tiles.items()}
 
-    counts = solve_tiles.directed_counts(races)
-    links = sorted(
-        (a, b) for (a, b), n in counts.items()
-        if n >= MIN_CROSSINGS and a in origin and b in origin
-        and math.dist(origin[a][[0, 2]], origin[b][[0, 2]]) <= MAX_LINK
-    )
+    k = solve_tiles.calibrate(races)
+    counts = collections.Counter()
+    for cars in races:
+        for frames in solve_tiles.motion_frames(cars):
+            for a, b, dt in solve_tiles.steps(frames):
+                if a[1] == b[1] or a[1] not in origin or b[1] not in origin:
+                    continue
+                jump = (origin[b[1]] + b[2]) - (origin[a[1]] + a[2])
+                motion = [k * (a[4][i] + b[4][i]) / 2 * dt for i in range(3)]
+                if math.dist(jump, motion) <= MAX_MISMATCH:
+                    counts[(a[1], b[1])] += 1
+    links = sorted((a, b) for (a, b), n in counts.items() if n >= MIN_CROSSINGS)
 
     samples = collections.defaultdict(list)
     for cars in races:
