@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { Clock, MapPin, Trophy, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Badge, Card, CardBody, Table } from 'reactstrap';
 
 import Layout from '../components/Layout';
@@ -33,9 +34,20 @@ function modeName(mode: number | null) {
     return mode === null ? 'Unknown' : (MODES[mode] ?? `Mode ${mode}`);
 }
 
-function when(startedAt: string) {
-    const date = new Date(startedAt);
-    return Number.isNaN(date.getTime()) ? startedAt : date.toLocaleString();
+/**
+ * When the match started, in the viewer's own time zone. The API sends UTC, so
+ * the server-rendered HTML shows UTC; the browser swaps to its own zone after
+ * mounting, which keeps the two passes identical and labels the zone either way.
+ */
+function When({ iso }: { iso: string }) {
+    const [text, setText] = useState(`${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`);
+    useEffect(() => {
+        const date = new Date(iso);
+        if (!Number.isNaN(date.getTime())) {
+            setText(date.toLocaleString(undefined, { timeZoneName: 'short' }));
+        }
+    }, [iso]);
+    return <span title={iso}>{text}</span>;
 }
 
 function carName(car: string | null) {
@@ -84,7 +96,9 @@ export default function Matches({ matches }: { matches: Match[] }) {
                             )}
                             {matches.map((match) => (
                                 <tr key={match.id}>
-                                    <td className="text-nowrap">{when(match.startedAt)}</td>
+                                    <td className="text-nowrap">
+                                        <When iso={match.startedAt} />
+                                    </td>
                                     <td>
                                         <Badge color="info" pill>
                                             {modeName(match.mode)}
@@ -116,7 +130,7 @@ export default function Matches({ matches }: { matches: Match[] }) {
                                         {match.hasReplay ? (
                                             <Link href={`/matches/${match.id}`}>Watch</Link>
                                         ) : (
-                                            <span className="text-secondary small">—</span>
+                                            <span className="text-secondary small">No replay</span>
                                         )}
                                     </td>
                                 </tr>
