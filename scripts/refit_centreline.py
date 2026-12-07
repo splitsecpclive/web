@@ -23,7 +23,7 @@ MODEL = Path("resources/js/lib/tracks/downtown.ts")
 # A sample belongs to the road section it is actually driving on. The main line
 # passes close to itself at the hairpin, and the route-change branch crosses it,
 # so a generous radius counts another road's cars as this road's width.
-REACH = 20.0
+REACH = 30.0
 # A car that has just respawned is placed at a checkpoint, not driving a line;
 # its positions for a moment afterwards must not reach the survey.
 CRASH_GRACE_MS = 3_000
@@ -200,9 +200,30 @@ def main() -> None:
         points[index][0] = px + (sx if apply else 0.0)
         points[index][2] = pz + (sz if apply else 0.0)
         if apply and smoothed_width[index] is not None:
-            points[index][3] = max(8.0, min(28.0, smoothed_width[index]))
+            points[index][3] = max(8.0, smoothed_width[index])
         if apply and smoothed_height[index] is not None:
             points[index][1] = smoothed_height[index]
+
+    # Coverage is a hard rule: every driven sample that belongs to a point must
+    # sit inside the ribbon the viewer draws (width / 2 + 2 m). Smoothing the
+    # centre and width can pull the edge back in by a metre or two, so after the
+    # centre has moved, each point is widened to reach its furthest sample.
+    if apply:
+        for index in range(count):
+            px, _, pz, _ = points[index]
+            nxt = points[(index + 1) % count]
+            prev = points[index - 1]
+            dx, dz = nxt[0] - prev[0], nxt[2] - prev[2]
+            length = math.hypot(dx, dz) or 1
+            nx, nz = -dz / length, dx / length
+            tx, tz = dx / length, dz / length
+            reach = 0.0
+            for step in (-1, 0, 1):
+                for sx, sz, _ in buckets[(index + step) % count]:
+                    if abs((sx - px) * tx + (sz - pz) * tz) > 10.0:
+                        continue
+                    reach = max(reach, abs((sx - px) * nx + (sz - pz) * nz))
+            points[index][3] = max(points[index][3], 2 * (reach + 0.5 - 2.0))
 
     print(f"{moved} of {count} points would move; "
           f"median shift {statistics.median([math.hypot(s[0], s[1]) for s in shifts if s]):.1f} m")

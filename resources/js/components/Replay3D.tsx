@@ -618,7 +618,7 @@ function branchGeometry(low: number, high: number, to?: number): THREE.BufferGeo
             (branchWidths[`${frames[index].place}:${frames[index].extra}`] ?? 20) * ROAD_WIDTH_SCALE,
         );
         const radius = bendRadius(previous, frames[index], next);
-        const half = Math.min(Math.max(stored > 0.5 ? stored : 0, roadHalfWidth(surveyedWidth)), radius * 0.85);
+        const half = Math.min(Math.max(stored > 0.5 ? stored : 0, roadHalfWidth(surveyedWidth)), radius * 0.98);
         const slope = stored > 0.5 ? (frames[index].bank ?? 0) / (2 * stored) : 0;
         // Lift the branch a few centimetres off the main ribbon: where the two
         // surfaces are the same road they are coplanar, and coplanar faces
@@ -832,7 +832,7 @@ function ribbonGeometry(
         // A ribbon wider than the bend folds over itself on the inside of
         // the corner, so the corner caps the width.
         const wanted = Math.max(MIN_ROAD_WIDTH, points[index].width * ROAD_WIDTH_SCALE) / 2 + 2;
-        const half = Math.min(wanted, bendRadius(previous, points[index], next) * 0.85);
+        const half = Math.min(wanted, bendRadius(previous, points[index], next) * 0.98);
         positions.push(-(points[index].x + nx * half), points[index].y, -(points[index].z + nz * half));
         positions.push(-(points[index].x - nx * half), points[index].y, -(points[index].z - nz * half));
         const height = heightRamp(points[index].y, low, high);

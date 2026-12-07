@@ -433,20 +433,49 @@ def write_branch(races, resolved, path: Path, widths_path: Path, centreline, mod
     # Stop where the branch comes back onto the main road. Everything after
     # that is the main ribbon's surface; drawing the branch over it duplicates
     # the mesh and z-fights.
-    # Every driven branch point has to be inside the ribbon: take, for each
-    # point, the furthest driven point that is nearest to it, so no clean lap
-    # can run outside the road the viewer draws.
+    # Every driven branch point has to be inside the ribbon. The coverage uses
+    # every clean branch-tile position from every race, not only the pair that
+    # set the centreline: a clean lap that took a wider line through the U-bend
+    # has to widen the road too. Positions on the main road are left out, since
+    # the branch shares its first and last tiles with it.
+    branch_keys = {(point[3][0], point[3][1]) for point in points}
+    main_xz = [(c[0], c[2]) for c in centreline]
+    wide = []
+    for cars_of_race in races:
+        for frames in cars_of_race.values():
+            frames = sorted(frames)
+            previous = None
+            quiet_until = -1
+            for t, key, x, y, z in frames:
+                if key not in resolved:
+                    previous = None
+                    continue
+                tx, ty, tz = resolved[key]
+                world = (x + tx, y + ty, z + tz)
+                if previous is not None:
+                    gap = t - previous[0]
+                    if 0 < gap <= 5_000 and math.hypot(world[0] - previous[1][0], world[2] - previous[1][2]) > MAX_JUMP * gap / 250.0:
+                        quiet_until = t + 3_000
+                previous = (t, world)
+                if t < quiet_until or (key[0], key[1]) not in branch_keys:
+                    continue
+                if min(math.hypot(world[0] - mx, world[2] - mz) for mx, mz in main_xz) <= 12.0:
+                    continue
+                wide.append(world)
+    cover = [0.0] * len(points)
+    for sx, sy, sz in wide:
+        nearest, distance = min(
+            (
+                (index, math.hypot(sx - point[0], sz - point[2]))
+                for index, point in enumerate(points)
+            ),
+            key=lambda item: item[1],
+        )
+        if distance <= 60.0:
+            cover[nearest] = max(cover[nearest], distance)
     for index, point in enumerate(points):
         x, y, z, key, half, bank = point
-        cover = 0.0
-        for sx, sy, sz in drive:
-            nearest = min(
-                range(len(points)),
-                key=lambda other: (points[other][0] - sx) ** 2 + (points[other][2] - sz) ** 2,
-            )
-            if nearest == index:
-                cover = max(cover, math.hypot(sx - x, sz - z))
-        points[index] = (x, y, z, key, max(half, min(45.0, cover + 2.0)), bank)
+        points[index] = (x, y, z, key, max(half, min(60.0, cover[index] + 3.5)), bank)
 
     # The per-tile width is the width of the ribbon that is drawn, so the
     # coverage test and the mesh agree.
