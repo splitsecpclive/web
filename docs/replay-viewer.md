@@ -68,7 +68,16 @@ included. Rebuild it with:
 python scripts/derive_tiles.py <race.csv>...
 python scripts/refit_centreline.py <race.csv>... --apply
 python scripts/derive_tiles.py --keep-centreline <race.csv>...
+python scripts/derive_roads.py <race.csv>...
 ```
+
+The last step writes `downtownRoads.ts`: the road surface as a graph of the
+game's track nodes, each node with two edges from where cars drove on it
+(`scripts/derive_roads.py` explains). Unlike the single centreline it keeps
+roads side by side apart: a split carriageway, or the route change beside
+the main road, comes out as two roads, since the game keys their cars to
+different nodes. The in-game overlay draws this graph; the replay page does
+not use it yet.
 
 from the CSV of `splitsecpclive replay` (it needs the clock and velocity
 columns). The earlier match-87 survey chained tiles without the motion and
