@@ -1797,7 +1797,7 @@ export default function Replay3D({
             // A thin post, not a Line: WebGL ignores line width, and this has to
             // be readable from a few hundred metres away.
             const drop = new THREE.Mesh(
-                new THREE.CylinderGeometry(1.1, 1.1, 1, 12, 1, true),
+                new THREE.CylinderGeometry(0.3, 0.3, 1, 10, 1, true),
                 new THREE.MeshBasicMaterial({
                     color: 0xff2fa0,
                     depthWrite: false,
