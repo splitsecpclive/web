@@ -19,9 +19,11 @@ that tile.
 
 Car numbers (0-7) are not in the car updates. They are assigned per machine:
 the host's cars are 0, 2, 4, 6 and the guest's 1, 3, 5, 7, in the order the
-objects first report. The replay header lists the players in the lobby when the
-host launched, so a guest who joined later is only found in the frames; the
-server adds those senders before numbering.
+objects first report. Both machines relay each other's cars, so the same object
+id arrives from both senders; it is numbered once, by the sender that reported
+it first, or a two-car race would list four cars. The replay header lists the
+players in the lobby when the host launched, so a guest who joined later is only
+found in the frames; the server adds those senders before numbering.
 
 Events (`0x0a` messages) give power plays, wrecks, resets and takedowns, with
 car numbers. They drive the kill feed and break the trails.
