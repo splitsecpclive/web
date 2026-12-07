@@ -53,6 +53,9 @@ interface CarView {
     marker: THREE.Group;
     /** A vertical post from the car down to the road, to show the height offset. */
     drop: THREE.Mesh;
+    /** Current mapped height and the road height under it, for the readout. */
+    debugY?: number;
+    debugRoadY?: number | null;
 }
 
 interface SceneView {
@@ -163,7 +166,12 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
     for (const frame of valid) {
         const candidates = byKey.get(`${frame.place}:${frame.extra}`) ?? [];
         let best: number | null = null;
-        if (pointer === null) {
+        if (candidates.length === 1) {
+            // Tile keys are unique, so the only candidate is the match. The
+            // lookahead below is for repeated keys and must not reject this one
+            // just because a long branch passed since the last matched tile.
+            best = candidates[0];
+        } else if (pointer === null) {
             // The race starts near the start/finish tile, so the first frame
             // belongs to the instance closest to index 0.
             let nearest = Number.POSITIVE_INFINITY;
@@ -728,7 +736,18 @@ function branchRange(track: TrackModel): { leave: number; rejoin: number } | nul
         return best;
     };
     const leave = nearest(branchPath[0]);
-    const rejoin = nearest(branchPath[branchPath.length - 1]);
+    // The branch's own line runs on the old road after the merge, so the closed
+    // arc ends at the last tile the surveyed model does not have (211), not at
+    // the route's final tile (106): the road from the merge on is still driven.
+    const surveyed = new Set(track.tiles.map((tile) => `${tile.place}:${tile.extra}`));
+    let merge = branchPath.length - 1;
+    for (let index = branchPath.length - 1; index >= 0; index -= 1) {
+        if (!surveyed.has(`${branchPath[index].place}:${branchPath[index].extra}`)) {
+            merge = index;
+            break;
+        }
+    }
+    const rejoin = nearest(branchPath[merge]);
     return leave === rejoin ? null : { leave, rejoin };
 }
 
@@ -1676,7 +1695,10 @@ export default function Replay3D({
                 readout.textContent =
                     `x ${camera.position.x.toFixed(0)} y ${camera.position.y.toFixed(0)} ` +
                     `z ${camera.position.z.toFixed(0)} · yaw ${((yaw * 180) / Math.PI).toFixed(0)}° ` +
-                    `pitch ${((pitch * 180) / Math.PI).toFixed(0)}°`;
+                    `pitch ${((pitch * 180) / Math.PI).toFixed(0)}°` +
+                    (state.cars[0]?.debugY !== undefined
+                        ? ` · car y ${state.cars[0].debugY.toFixed(1)} road ${(state.cars[0].debugRoadY ?? NaN).toFixed(1)}`
+                        : '');
             }
             renderer.render(scene, camera);
             state.raf = requestAnimationFrame(animate);
@@ -1986,6 +2008,8 @@ export default function Replay3D({
                     } else {
                         viewCar.drop.visible = false;
                     }
+                    viewCar.debugY = position.y;
+                    viewCar.debugRoadY = roadY;
                 } else {
                     viewCar.drop.visible = false;
                 }
