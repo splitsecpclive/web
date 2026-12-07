@@ -60,9 +60,10 @@ interface SceneView {
     /** The road a route change opened, once the cars have used it. */
     branch: THREE.Object3D | null;
     branchStart: number;
-    /** The tile grid and its hover highlight. */
+    /** The tile grid, its cell shading and the hover highlight. */
     cells: THREE.LineSegments;
-    highlight: THREE.LineSegments;
+    quads: THREE.Mesh;
+    highlight: THREE.Mesh;
     raf: number;
     setMode: (mode: CameraMode) => void;
     follow: (frames: WorldFrame[] | null, time: number) => void;
@@ -263,7 +264,7 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
             mapped.push({
                 t: piece[index].t,
                 x: path[index].x + dx,
-                y: piece[index].y,
+                y: piece[index].y + (ends[index] === null ? 0 : tiles[ends[index] as number].ty),
                 z: path[index].z + dz,
                 place: piece[index].place,
                 extra: piece[index].extra,
@@ -806,6 +807,7 @@ export default function Replay3D({
         const current = view.current;
         if (!current) return;
         current.cells.visible = showTiles;
+        current.quads.visible = showTiles;
         if (!showTiles) current.highlight.visible = false;
     }, [showTiles]);
 
@@ -1059,13 +1061,14 @@ export default function Replay3D({
         grid.position.set(cx, -0.2, cz);
         scene.add(grid);
 
-        // Tile boundaries: a tick across the road at each tile origin. The tiles
-        // are not a 2D grid — their origins step along the track (median 16.6 m
-        // apart, aligned within 5.5 degrees of the road heading) — so a sector
-        // line is the honest drawing.
-        const ticks: number[] = [];
+        // Tile cells: a band of road from each tile's crossing to the next one,
+        // drawn as a quad and tinted alternately. The game only sends a tile id
+        // and the position inside that tile's frame — no bounds, no shape — so
+        // the crossing line is measured and the lateral extent is the road.
+        const normals: { nx: number; nz: number }[] = [];
+        const heights: number[] = [];
         for (const tile of track.tiles) {
-            let best = { d: Infinity, nx: 0, nz: 0 };
+            let best = { d: Infinity, nx: 0, nz: 0, y: 0 };
             for (let i = 0; i < track.centerline.length; i += 1) {
                 const a = track.centerline[i];
                 const b = track.centerline[(i + 1) % track.centerline.length];
@@ -1077,19 +1080,28 @@ export default function Replay3D({
                 const d = Math.hypot(tile.tx - (a.x + vx * p), tile.tz - (a.z + vz * p));
                 if (d < best.d) {
                     const length = Math.sqrt(len2);
-                    best = { d, nx: -vz / length, nz: vx / length };
+                    best = { d, nx: -vz / length, nz: vx / length, y: a.y + (b.y - a.y) * p };
                 }
             }
-            const half = 13;
-            ticks.push(
-                -(tile.tx + best.nx * half),
-                0.15,
-                -(tile.tz + best.nz * half),
-                -(tile.tx - best.nx * half),
-                0.15,
-                -(tile.tz - best.nz * half),
-            );
+            normals.push({ nx: best.nx, nz: best.nz });
+            heights.push(best.y);
         }
+
+        const halfRoad = 13;
+        const lift = 1.4;
+        const ticks: number[] = [];
+        track.tiles.forEach((tile, index) => {
+            const normal = normals[index];
+            const y = heights[index] + lift;
+            ticks.push(
+                -(tile.tx + normal.nx * halfRoad),
+                y,
+                -(tile.tz + normal.nz * halfRoad),
+                -(tile.tx - normal.nx * halfRoad),
+                y,
+                -(tile.tz - normal.nz * halfRoad),
+            );
+        });
         const cellGeometry = new THREE.BufferGeometry();
         cellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
         const cells = new THREE.LineSegments(
@@ -1099,10 +1111,73 @@ export default function Replay3D({
         cells.visible = showTilesRef.current;
         scene.add(cells);
 
+        const bandCorners = (index: number) => {
+            const a = track.tiles[index];
+            const na = normals[index];
+            const next = Math.min(track.tiles.length - 1, index + 1);
+            const prev = Math.max(0, index - 1);
+            const other = next === index ? prev : next;
+            const b = track.tiles[other];
+            const nb = normals[other];
+            return [
+                [-(a.tx + na.nx * halfRoad), heights[index] + lift, -(a.tz + na.nz * halfRoad)],
+                [-(a.tx - na.nx * halfRoad), heights[index] + lift, -(a.tz - na.nz * halfRoad)],
+                [-(b.tx - nb.nx * halfRoad), heights[other] + lift, -(b.tz - nb.nz * halfRoad)],
+                [-(b.tx + nb.nx * halfRoad), heights[other] + lift, -(b.tz + nb.nz * halfRoad)],
+            ];
+        };
+
+        const quadPositions: number[] = [];
+        const quadColours: number[] = [];
+        track.tiles.forEach((_, index) => {
+            if (index + 1 >= track.tiles.length) return;
+            const corners = bandCorners(index);
+            const step = Math.hypot(corners[0][0] - corners[3][0], corners[0][2] - corners[3][2]);
+            if (step > 80) return;
+            const shade = index % 2 === 0 ? 0.13 : 0.2;
+            const tint = [shade * 0.8, shade, shade * 1.35];
+            for (const corner of [corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]) {
+                quadPositions.push(corner[0], corner[1], corner[2]);
+                quadColours.push(...tint);
+            }
+        });
+        const quadGeometry = new THREE.BufferGeometry();
+        quadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(quadPositions, 3));
+        quadGeometry.setAttribute('color', new THREE.Float32BufferAttribute(quadColours, 3));
+        const quads = new THREE.Mesh(
+            quadGeometry,
+            new THREE.MeshBasicMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.5,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+            }),
+        );
+        quads.visible = showTilesRef.current;
+        quads.renderOrder = 4;
+        scene.add(quads);
+
         const highlightGeometry = new THREE.BufferGeometry();
-        highlightGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-13, 0.2, 0, 13, 0.2, 0], 3));
-        const highlight = new THREE.LineSegments(highlightGeometry, new THREE.LineBasicMaterial({ color: 0x8fd8ff }));
+        highlightGeometry.setAttribute(
+            'position',
+            new THREE.Float32BufferAttribute(
+                Array.from({ length: 18 }, () => 0),
+                3,
+            ),
+        );
+        const highlight = new THREE.Mesh(
+            highlightGeometry,
+            new THREE.MeshBasicMaterial({
+                color: 0x3f8fbf,
+                transparent: true,
+                opacity: 0.55,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+            }),
+        );
         highlight.visible = false;
+        highlight.renderOrder = 6;
         scene.add(highlight);
 
         const tooltip = document.createElement('div');
@@ -1151,7 +1226,11 @@ export default function Replay3D({
             tooltip.style.display = 'block';
             tooltip.style.left = `${event.clientX - rect.left + 14}px`;
             tooltip.style.top = `${event.clientY - rect.top + 14}px`;
-            highlight.position.set(-tile.tx, 0, -tile.tz);
+            const corners = bandCorners(best);
+            const vertex = [corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
+            const attribute = highlightGeometry.getAttribute('position') as THREE.BufferAttribute;
+            vertex.forEach((corner, slot) => attribute.setXYZ(slot, corner[0], corner[1] + 0.15, corner[2]));
+            attribute.needsUpdate = true;
             highlight.visible = true;
         };
         renderer.domElement.addEventListener('pointermove', onHover);
@@ -1183,6 +1262,7 @@ export default function Replay3D({
             branch: null,
             branchStart: 0,
             cells,
+            quads,
             highlight,
         };
         if (branch) {
