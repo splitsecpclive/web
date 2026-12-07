@@ -109,6 +109,18 @@ const ROAD_MARGIN = 3.5;
 const ROAD_WIDTH_SCALE = 1.0;
 const MIN_ROAD_WIDTH = 8;
 
+/** Pitch stays just short of straight up or down, where the view would flip. */
+const MAX_PITCH = Math.PI / 2 - 0.01;
+
+function clampPitch(radians: number): number {
+    return Math.max(-MAX_PITCH, Math.min(MAX_PITCH, radians));
+}
+
+/** Yaw is kept to one turn, so a long drag does not leave a number like 392 in the hash. */
+function wrapYaw(radians: number): number {
+    return Math.atan2(Math.sin(radians), Math.cos(radians));
+}
+
 function roadHalfWidth(width: number) {
     return width / 2 + Math.min(ROAD_MARGIN, width * 0.2);
 }
@@ -594,13 +606,176 @@ function numberAt(values: number[], frames: WorldFrame[], time: number): number 
     return values[index] + ((values[index + 1] ?? values[index]) - values[index]) * part;
 }
 
+/** How far back from the rejoin the branch's width starts to converge on the road's. */
+const JOIN_TAPER = 30;
+
+/** How far along the branch its width takes to open from the road's width at the leave. */
+const LEAVE_TAPER = 60;
+
+/** The half-width the base road is drawn at a point: its surveyed width plus the ribbon's margin. */
+function joinHalfWidth(track: TrackModel, index: number): number {
+    return Math.max(MIN_ROAD_WIDTH, track.centerline[index].width * ROAD_WIDTH_SCALE) / 2 + 2;
+}
+
+/** The bend cap the base road uses at a point, finite so it can be blended. */
+function joinBend(track: TrackModel, index: number): number {
+    const points = track.centerline;
+    const count = points.length;
+    return Math.min(bendRadius(points[(index - 1 + count) % count], points[index], points[(index + 1) % count]), 1e4) * 0.98;
+}
+
+/**
+ * Where each branch point sits as it joins the road. Over the last JOIN_TAPER
+ * metres the centre moves onto the surveyed centreline and along it, so the
+ * branch ends on the road's own line. The position moves along the centreline
+ * with one parameter, so it cannot jump between segments.
+ */
+function joinCentres(
+    frames: { x: number; y: number; z: number }[],
+    toEnd: number[],
+    centre: { x: number; y: number; z: number }[],
+    rejoin: number,
+): { x: number; y: number; z: number }[] {
+    const count = centre.length;
+    const first = toEnd.findIndex((distance) => distance < JOIN_TAPER);
+    if (first < 0) return frames.map((frame) => ({ x: frame.x, y: frame.y, z: frame.z }));
+    let start = 0;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    centre.forEach((point, index) => {
+        const distance = Math.hypot(point.x - frames[first].x, point.z - frames[first].z);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            start = index;
+        }
+    });
+    const steps = (rejoin - start + count) % count;
+    return frames.map((frame, index) => {
+        if (toEnd[index] >= JOIN_TAPER) return { x: frame.x, y: frame.y, z: frame.z };
+        const t = 1 - toEnd[index] / JOIN_TAPER;
+        const s = t * t * (3 - 2 * t);
+        const k = start + s * steps;
+        const i0 = Math.floor(k) % count;
+        const i1 = (i0 + 1) % count;
+        const f = k - Math.floor(k);
+        const a = centre[i0];
+        const b = centre[i1];
+        const tx = a.x + (b.x - a.x) * f;
+        const ty = a.y + (b.y - a.y) * f;
+        const tz = a.z + (b.z - a.z) * f;
+        return {
+            x: frame.x + (tx - frame.x) * s,
+            y: frame.y + (ty - frame.y) * s,
+            z: frame.z + (tz - frame.z) * s,
+        };
+    });
+}
+
+/**
+ * The road is near enough flat that every vertex faces up. Normals computed
+ * from each ribbon's own triangles tilt with its bank and height, so the branch
+ * and the base road light differently even with the same colour.
+ */
+function upNormals(geometry: THREE.BufferGeometry) {
+    const count = geometry.getAttribute('position').count;
+    const normals = new Float32Array(count * 3);
+    for (let index = 0; index < count; index += 1) normals[index * 3 + 1] = 1;
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+}
+
 /** A ribbon along the reconstructed branch, up to where it rejoins the road. */
-function branchGeometry(low: number, high: number, to?: number): THREE.BufferGeometry {
-    const frames = to === undefined ? branchPath : branchPath.slice(0, Math.max(2, to + 1));
+function smoothBranch<T extends { x: number; z: number; half: number }>(points: T[]): T[] {
+    let out = points;
+    for (let pass = 0; pass < 4; pass += 1) {
+        out = out.map((point, index) => {
+            if (index === 0 || index === out.length - 1) return point;
+            const a = out[index - 1];
+            const b = out[index + 1];
+            const smoothHalf = a.half > 0.5 && point.half > 0.5 && b.half > 0.5;
+            // A median drops a lone bad sample instead of spreading it into a bulge.
+            const median = [a.half, point.half, b.half].sort((u, v) => u - v)[1];
+            return {
+                ...point,
+                x: (a.x + 2 * point.x + b.x) / 4,
+                z: (a.z + 2 * point.z + b.z) / 4,
+                half: smoothHalf ? median : point.half,
+            };
+        });
+    }
+    return out;
+}
+
+function branchGeometry(
+    low: number,
+    high: number,
+    to?: number,
+    join?: { track: TrackModel; index: number },
+    leaveHalf?: number,
+): THREE.BufferGeometry {
+    const frames = smoothBranch(to === undefined ? branchPath : branchPath.slice(0, Math.max(2, to + 1)));
     const positions: number[] = [];
     const indices: number[] = [];
     const baseColours: number[] = [];
     const heightColours: number[] = [];
+    const toEnd = new Array<number>(frames.length).fill(0);
+    for (let index = frames.length - 2; index >= 0; index -= 1) {
+        toEnd[index] =
+            toEnd[index + 1] + Math.hypot(frames[index + 1].x - frames[index].x, frames[index + 1].z - frames[index].z);
+    }
+    const fromStart = new Array<number>(frames.length).fill(0);
+    for (let index = 1; index < frames.length; index += 1) {
+        fromStart[index] =
+            fromStart[index - 1] + Math.hypot(frames[index].x - frames[index - 1].x, frames[index].z - frames[index - 1].z);
+    }
+    const centres = join ? joinCentres(frames, toEnd, join.track.centerline, join.index) : null;
+    const joinCap = join ? joinBend(join.track, join.index) : undefined;
+    const joinHalf = join ? Math.min(joinHalfWidth(join.track, join.index), joinCap ?? Infinity) : undefined;
+    // Over the join the surface flattens to the road's own cross-section: a
+    // banked branch lit against the flat road reads as a colour step.
+    const weightAt = (index: number) =>
+        joinHalf !== undefined && toEnd[index] < JOIN_TAPER
+            ? (() => {
+                  const t = 1 - toEnd[index] / JOIN_TAPER;
+                  return t * t * (3 - 2 * t);
+              })()
+            : 0;
+    const halves = frames.map((frame, index) => {
+        const previous = frames[Math.max(0, index - 1)];
+        const next = frames[Math.min(frames.length - 1, index + 1)];
+        const stored = frame.half;
+        // Draw the widest line any branch lap took, but keep the bank measured
+        // between the two reference runs: the surface passes through both of
+        // them and continues at that slope out to the wider edge.
+        const surveyedWidth = Math.max(
+            MIN_ROAD_WIDTH,
+            (branchWidths[`${frame.place}:${frame.extra}`] ?? 20) * ROAD_WIDTH_SCALE,
+        );
+        const radius = bendRadius(previous, frame, next);
+        // The point's own measured half-width is the driven line; the tile-wide
+        // survey is only a fallback, since it is far wider than the lines here.
+        let wanted = stored > 0.5 ? stored : roadHalfWidth(surveyedWidth);
+        const weight = weightAt(index);
+        if (joinHalf !== undefined) wanted += (joinHalf - wanted) * weight;
+        // Where the branch leaves the road it starts at the road's width, so
+        // the road's end under it is not left as a square step.
+        if (leaveHalf !== undefined && fromStart[index] < LEAVE_TAPER) {
+            const t = 1 - fromStart[index] / LEAVE_TAPER;
+            wanted += (leaveHalf - wanted) * t * t * (3 - 2 * t);
+        }
+        const branchCap = Math.min(radius, 1e4) * 0.98;
+        const cap = joinCap === undefined ? branchCap : branchCap + weight * (joinCap - branchCap);
+        return Math.min(wanted, cap);
+    });
+    // The bend cap changes quickly on a tight curve and notches the inside
+    // edge; smoothing the widths along the branch rounds that off. The ends
+    // stay put, so the join keeps the road's exact width.
+    let smoothHalves = halves;
+    for (let pass = 0; pass < 6; pass += 1) {
+        smoothHalves = smoothHalves.map((value, index) =>
+            index === 0 || index === smoothHalves.length - 1
+                ? value
+                : (smoothHalves[index - 1] + 2 * value + smoothHalves[index + 1]) / 4,
+        );
+    }
     for (let index = 0; index < frames.length; index += 1) {
         const previous = frames[Math.max(0, index - 1)];
         const next = frames[Math.min(frames.length - 1, index + 1)];
@@ -610,31 +785,25 @@ function branchGeometry(low: number, high: number, to?: number): THREE.BufferGeo
         const nx = -dz / length;
         const nz = dx / length;
         const stored = frames[index].half;
-        // Draw the widest line any branch lap took, but keep the bank measured
-        // between the two reference runs: the surface passes through both of
-        // them and continues at that slope out to the wider edge.
-        const surveyedWidth = Math.max(
-            MIN_ROAD_WIDTH,
-            (branchWidths[`${frames[index].place}:${frames[index].extra}`] ?? 20) * ROAD_WIDTH_SCALE,
-        );
-        const radius = bendRadius(previous, frames[index], next);
-        const half = Math.min(Math.max(stored > 0.5 ? stored : 0, roadHalfWidth(surveyedWidth)), radius * 0.98);
-        const slope = stored > 0.5 ? (frames[index].bank ?? 0) / (2 * stored) : 0;
+        const weight = weightAt(index);
+        const half = smoothHalves[index];
+        const slope = (stored > 0.5 ? (frames[index].bank ?? 0) / (2 * stored) : 0) * (1 - weight);
         // Lift the branch a few centimetres off the main ribbon: where the two
         // surfaces are the same road they are coplanar, and coplanar faces
         // z-fight. The offset is too small to see as a step.
-        const lift = frames[index].y + 0.06;
-        positions.push(-(frames[index].x + nx * half), lift + slope * half, -(frames[index].z + nz * half));
-        positions.push(-(frames[index].x - nx * half), lift - slope * half, -(frames[index].z - nz * half));
+        const centre = centres ? centres[index] : frames[index];
+        const lift = centre.y + 0.06;
+        positions.push(-(centre.x + nx * half), lift + slope * half, -(centre.z + nz * half));
+        positions.push(-(centre.x - nx * half), lift - slope * half, -(centre.z - nz * half));
         const height = heightRamp(frames[index].y, low, high);
         for (let edge = 0; edge < 2; edge += 1) {
-            baseColours.push(0.21, 0.25, 0.30);
+            baseColours.push(0.16, 0.19, 0.23);
             heightColours.push(...height);
         }
     }
     for (let index = 0; index + 1 < frames.length; index += 1) {
         const a = index * 2;
-        indices.push(a, a + 1, a + 3, a, a + 3, a + 2);
+        indices.push(a, a + 3, a + 1, a, a + 2, a + 3);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -644,7 +813,7 @@ function branchGeometry(low: number, high: number, to?: number): THREE.BufferGeo
     geometry.userData.order = frames.map((_, index) => index);
     geometry.userData.pointHeights = frames.map((frame) => heightRamp(frame.y, low, high));
     geometry.setIndex(indices);
-    geometry.computeVertexNormals();
+    upNormals(geometry);
     return geometry;
 }
 
@@ -733,8 +902,14 @@ function heightRamp(value: number, min: number, max: number): [number, number, n
     ];
 }
 
+/** The tile where the route change rejoins the surveyed road: place 18, where the branch meets the old road. */
+function rejoinTile(track: TrackModel): { tx: number; tz: number } | null {
+    return track.tiles.find((tile) => tile.place === 18 && tile.extra === 0) ?? null;
+}
+
 /** Where the route change leaves and rejoins the surveyed loop, as indices. */
 function branchMergeIndex(track: TrackModel): number {
+    const join = rejoinTile(track);
     let far = 0;
     let farDistance = -1;
     const distances = branchPath.map((point) => {
@@ -753,7 +928,10 @@ function branchMergeIndex(track: TrackModel): number {
     // After the far side of the detour the branch comes back onto the main
     // road; that is where the two surfaces become one.
     for (let index = far; index < distances.length; index += 1) {
-        if (distances[index] <= 12) return index;
+        const gap = join
+            ? Math.hypot(branchPath[index].x - join.tx, branchPath[index].z - join.tz)
+            : distances[index];
+        if (gap <= 12) return index;
     }
     return branchPath.length - 1;
 }
@@ -773,8 +951,9 @@ function branchRange(track: TrackModel): { leave: number; rejoin: number } | nul
         });
         return best;
     };
+    const join = rejoinTile(track);
     const leave = nearest(branchPath[0]);
-    const rejoin = nearest(branchPath[branchMergeIndex(track)]);
+    const rejoin = join ? nearest({ x: join.tx, z: join.tz }) : nearest(branchPath[branchMergeIndex(track)]);
     return leave === rejoin ? null : { leave, rejoin };
 }
 
@@ -853,7 +1032,7 @@ function ribbonGeometry(
         const b = a + 1;
         const c = a + 2;
         const d = a + 3;
-        indices.push(a, b, d, a, d, c);
+        indices.push(a, d, b, a, c, d);
     }
 
     const geometry = new THREE.BufferGeometry();
@@ -864,7 +1043,7 @@ function ribbonGeometry(
     geometry.userData.order = order;
     geometry.userData.pointHeights = order.map((index) => heightRamp(points[index].y, low, high));
     geometry.setIndex(indices);
-    geometry.computeVertexNormals();
+    upNormals(geometry);
     return geometry;
 }
 
@@ -1211,8 +1390,8 @@ export default function Replay3D({
         // takes the numbers the readout shows, in scene space and degrees.
         const applyCamera = (x: number, y: number, z: number, yawDegrees: number, pitchDegrees: number) => {
             camera.position.set(x, y, z);
-            yaw = (yawDegrees * Math.PI) / 180;
-            pitch = (pitchDegrees * Math.PI) / 180;
+            yaw = wrapYaw((yawDegrees * Math.PI) / 180);
+            pitch = clampPitch((pitchDegrees * Math.PI) / 180);
             camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
         };
         const requestedCamera = new URLSearchParams(window.location.search).get('camera')
@@ -1232,7 +1411,7 @@ export default function Replay3D({
             if (next === 'free') {
                 const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
                 yaw = euler.y;
-                pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, euler.x));
+                pitch = clampPitch(euler.x);
             }
             cameraMode = next;
             if (next === 'follow') followSnap = true;
@@ -1347,9 +1526,8 @@ export default function Replay3D({
                 followPitch = Math.max(-0.1, Math.min(1.2, followPitch - dy * 0.005));
                 if (lastFollowFrames) follow(lastFollowFrames, lastFollowTime, true);
             } else {
-                yaw -= dx * 0.0025;
-                pitch -= dy * 0.0025;
-                pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, pitch));
+                yaw = wrapYaw(yaw - dx * 0.0025);
+                pitch = clampPitch(pitch - dy * 0.0025);
             }
         };
 
@@ -1438,6 +1616,7 @@ export default function Replay3D({
         const heightPoints = [...track.centerline.map((point) => point.y), ...branchPath.map((point) => point.y)];
         const lowHeight = Math.min(...heightPoints);
         const highHeight = Math.max(...heightPoints);
+        // Road surfaces ignore fog: distance should not change the road's shade.
         const roadMaterial = () =>
             new THREE.MeshStandardMaterial({
                 color: 0xffffff,
@@ -1445,25 +1624,38 @@ export default function Replay3D({
                 roughness: 0.95,
                 metalness: 0.05,
                 side: THREE.DoubleSide,
+                fog: false,
             });
         const range = branchRange(track);
-        // The old road is its own mesh so it can be made see-through when the
-        // route change closes it; one mesh could not be partly transparent.
+        // The old road is its own mesh; the branch sits just above it where
+        // they meet, so the branch covers it there.
+        // The base road and the old road share their end rings exactly: the base
+        // road runs from just before the join round to just after the leave, so
+        // no hole opens at either end of the branch.
+        const count = track.centerline.length;
         const ribbon = new THREE.Mesh(
-            ribbonGeometry(track, lowHeight, highHeight, range?.rejoin, range?.leave),
+            range
+                ? ribbonGeometry(
+                      track,
+                      lowHeight,
+                      highHeight,
+                      (range.rejoin - 2 + count) % count,
+                      (range.leave + 2) % count,
+                  )
+                : ribbonGeometry(track, lowHeight, highHeight),
             roadMaterial(),
         );
         ribbon.userData.standard = ribbon.material;
         ribbon.userData.basic = new THREE.MeshBasicMaterial({
             vertexColors: true,
             side: THREE.DoubleSide,
+            fog: false,
         });
         scene.add(ribbon);
         const closedRoad = range
             ? new THREE.Mesh(
-                  // Inset by a couple of points at each end: the branch now
-                  // covers the join, and a faded old road drawn over it leaves
-                  // a dark seam that reads as torn geometry.
+                  // Inset by a couple of points at each end, so the old road
+                  // does not overlap the branch's blended stretch.
                   ribbonGeometry(
                       track,
                       lowHeight,
@@ -1482,6 +1674,7 @@ export default function Replay3D({
                 opacity: 0.25,
                 depthWrite: false,
                 side: THREE.DoubleSide,
+                fog: false,
             });
             scene.add(closedRoad);
         }
@@ -1624,6 +1817,38 @@ export default function Replay3D({
                 -(tile.tz - normal.nz * halfRoad),
             );
         });
+        // The branch's tiles that the main table lacks come from the extra tiles;
+        // they are crossed along the branch's own direction, not the centreline's.
+        const branchHover: { place: number; extra: number; tx: number; tz: number; ty: number; nx: number; nz: number }[] = [];
+        for (const extra of downtownExtras) {
+            let best = -1;
+            let bestDistance = 40;
+            branchPath.forEach((point, index) => {
+                const distance = Math.hypot(point.x - extra.tx, point.z - extra.tz);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            });
+            if (best < 0) continue;
+            const before = branchPath[Math.max(0, best - 1)];
+            const after = branchPath[Math.min(branchPath.length - 1, best + 1)];
+            const dx = after.x - before.x;
+            const dz = after.z - before.z;
+            const length = Math.hypot(dx, dz) || 1;
+            const nx = -dz / length;
+            const nz = dx / length;
+            branchHover.push({ place: extra.place, extra: extra.extra, tx: extra.tx, tz: extra.tz, ty: extra.ty, nx, nz });
+            const y = extra.ty + lift;
+            ticks.push(
+                -(extra.tx + nx * halfRoad),
+                y,
+                -(extra.tz + nz * halfRoad),
+                -(extra.tx - nx * halfRoad),
+                y,
+                -(extra.tz - nz * halfRoad),
+            );
+        }
         const cellGeometry = new THREE.BufferGeometry();
         cellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
         const cells = new THREE.LineSegments(
@@ -1663,6 +1888,38 @@ export default function Replay3D({
                 quadColours.push(...tint);
             }
         });
+        // The branch's bands run between its tiles in the order it crosses them,
+        // shaded like the main road's; a band needs an extra tile at one end.
+        const tileAt = new Map<string, { tx: number; tz: number; ty: number; nx: number; nz: number }>();
+        track.tiles.forEach((tile, index) =>
+            tileAt.set(`${tile.place}:${tile.extra}`, { tx: tile.tx, tz: tile.tz, ty: tile.ty, nx: normals[index].nx, nz: normals[index].nz }),
+        );
+        const extraKeys = new Set(branchHover.map((tile) => `${tile.place}:${tile.extra}`));
+        for (const tile of branchHover) tileAt.set(`${tile.place}:${tile.extra}`, tile);
+        const sequence: string[] = [];
+        for (const point of branchPath) {
+            const key = `${point.place}:${point.extra}`;
+            if (sequence[sequence.length - 1] !== key) sequence.push(key);
+        }
+        for (let slot = 0; slot + 1 < sequence.length; slot += 1) {
+            const a = tileAt.get(sequence[slot]);
+            const b = tileAt.get(sequence[slot + 1]);
+            if (!a || !b) continue;
+            if (!extraKeys.has(sequence[slot]) && !extraKeys.has(sequence[slot + 1])) continue;
+            if (Math.hypot(a.tx - b.tx, a.tz - b.tz) > 80) continue;
+            const corners = [
+                [-(a.tx + a.nx * halfRoad), a.ty + lift, -(a.tz + a.nz * halfRoad)],
+                [-(a.tx - a.nx * halfRoad), a.ty + lift, -(a.tz - a.nz * halfRoad)],
+                [-(b.tx - b.nx * halfRoad), b.ty + lift, -(b.tz - b.nz * halfRoad)],
+                [-(b.tx + b.nx * halfRoad), b.ty + lift, -(b.tz + b.nz * halfRoad)],
+            ];
+            const shade = slot % 2 === 0 ? 0.13 : 0.2;
+            const tint = [shade * 0.8, shade, shade * 1.35];
+            for (const corner of [corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]) {
+                quadPositions.push(corner[0], corner[1], corner[2]);
+                quadColours.push(...tint);
+            }
+        }
         const quadGeometry = new THREE.BufferGeometry();
         quadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(quadPositions, 3));
         quadGeometry.setAttribute('color', new THREE.Float32BufferAttribute(quadColours, 3));
@@ -1746,13 +2003,44 @@ export default function Replay3D({
                     best = index;
                 }
             });
+            let branchBest = -1;
+            branchHover.forEach((tile, index) => {
+                const d = Math.hypot(-tile.tx - hitPoint.x, -tile.tz - hitPoint.z);
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    branchBest = index;
+                    best = -1;
+                }
+            });
+            if (branchBest >= 0) {
+                const tile = branchHover[branchBest];
+                tooltip.textContent = `place ${tile.place}:${tile.extra} · branch tile`;
+                tooltip.style.display = 'block';
+                tooltip.style.left = `${event.clientX - rect.left + 14}px`;
+                tooltip.style.top = `${event.clientY - rect.top + 14}px`;
+                // The band to the next tile along the branch, as the main road's is.
+                const position = sequence.indexOf(`${tile.place}:${tile.extra}`);
+                const neighbour = tileAt.get(sequence[position + 1 < sequence.length ? position + 1 : position - 1]) ?? tile;
+                const corners = [
+                    [-(tile.tx + tile.nx * halfRoad), tile.ty + lift + 0.15, -(tile.tz + tile.nz * halfRoad)],
+                    [-(tile.tx - tile.nx * halfRoad), tile.ty + lift + 0.15, -(tile.tz - tile.nz * halfRoad)],
+                    [-(neighbour.tx - neighbour.nx * halfRoad), neighbour.ty + lift + 0.15, -(neighbour.tz - neighbour.nz * halfRoad)],
+                    [-(neighbour.tx + neighbour.nx * halfRoad), neighbour.ty + lift + 0.15, -(neighbour.tz + neighbour.nz * halfRoad)],
+                ];
+                const vertex = [corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]];
+                const attribute = highlightGeometry.getAttribute('position') as THREE.BufferAttribute;
+                vertex.forEach((corner, slot) => attribute.setXYZ(slot, corner[0], corner[1], corner[2]));
+                attribute.needsUpdate = true;
+                highlight.visible = true;
+                return;
+            }
             if (best < 0) {
                 tooltip.style.display = 'none';
                 highlight.visible = false;
                 return;
             }
             const tile = track.tiles[best];
-            tooltip.textContent = `${best} · ${tile.place}:${tile.extra}`;
+            tooltip.textContent = `place ${tile.place}:${tile.extra} · index ${best}`;
             tooltip.style.display = 'block';
             tooltip.style.left = `${event.clientX - rect.left + 14}px`;
             tooltip.style.top = `${event.clientY - rect.top + 14}px`;
@@ -1799,19 +2087,27 @@ export default function Replay3D({
         };
         if (branch) {
             const mesh = new THREE.Mesh(
-                branchGeometry(lowHeight, highHeight, branchMergeIndex(track)),
+                branchGeometry(
+                    lowHeight,
+                    highHeight,
+                    branchMergeIndex(track),
+                    range ? { track, index: range.rejoin } : undefined,
+                    range ? joinHalfWidth(track, range.leave) : undefined,
+                ),
                 new THREE.MeshStandardMaterial({
                     color: 0xffffff,
                     vertexColors: true,
                     roughness: 0.95,
                     metalness: 0.05,
                     side: THREE.DoubleSide,
+                    fog: false,
                 }),
             );
             mesh.userData.standard = mesh.material;
             mesh.userData.basic = new THREE.MeshBasicMaterial({
                 vertexColors: true,
                 side: THREE.DoubleSide,
+                fog: false,
             });
             mesh.position.y = 0.06;
             scene.add(mesh);
@@ -2041,7 +2337,7 @@ export default function Replay3D({
             paintAboveRoad(
                 state.branch.geometry,
                 roadAboveCars(branchPath, track.centerline, world),
-                [0.21, 0.25, 0.3],
+                [0.16, 0.19, 0.23],
                 painted,
             );
         }
@@ -2268,8 +2564,8 @@ export default function Replay3D({
         });
 
         if (state.branch) state.branch.visible = time >= state.branchStart;
-        // The closed road stays in place but turns see-through, so whatever runs
-        // under it (the dropped tower's jumps) shows through.
+        // Once the route change opens, the old road turns see-through, so
+        // whatever runs under it shows through.
         if (state.closedRoad) {
             const fading = time >= state.branchStart;
             const standard = state.closedRoad.userData.standard as THREE.MeshStandardMaterial;
@@ -2281,6 +2577,7 @@ export default function Replay3D({
                 material.needsUpdate = true;
             }
         }
+        // Once the route change opens, the old road is gone: the branch replaces it.
 
         const followed = world.find((car) => car.key === followKey);
         state.follow(followed?.smoothed ?? null, time);
