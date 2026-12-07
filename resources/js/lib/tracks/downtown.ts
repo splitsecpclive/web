@@ -1,6 +1,9 @@
 // Generated from the match-87 survey: the PC's clean left lap (race 1,
 // lap 2) against its clean right lap (race 3, lap 1), both from the line.
-// Raw game frame (x, y, z); the viewer draws it as (x, y, -z).
+// Raw game frame (x, y, z); every renderer draws it as (-x, y, -z), which is
+// (x_screen, y_screen) = (-x, -z) on a 2D canvas whose y grows downwards.
+// Both horizontal axes are negated: negating one alone mirrors the map. See
+// docs/replay-viewer.md, "Display frame".
 // Tile transforms are translation-only; world = local + (tx, ty, tz).
 
 export interface TrackTile {

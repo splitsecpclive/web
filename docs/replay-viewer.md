@@ -28,6 +28,31 @@ found in the frames; the server adds those senders before numbering.
 Events (`0x0a` messages) give power plays, wrecks, resets and takedowns, with
 car numbers. They drive the kill feed and break the trails.
 
+## Display frame (handedness)
+
+The tile table, the centreline and `mapFrames` all use the **raw game frame**
+`(x, y, z)`. Every renderer must draw that frame as
+
+```
+3D:            (-x, y, -z)
+2D, y down:    (x_screen, y_screen) = (-x, -z)
+```
+
+Both horizontal axes are negated. That is a 180° rotation about the vertical
+axis, not a mirror; negating only one axis mirrors the track, and negating
+neither puts it 180° out. This is a display transform only: never bake it into
+the tile table, the centreline, the collision alignment or the replay decode.
+
+The implementations to copy:
+
+- `Replay3D.tsx`: `new THREE.Vector3(-frame.x, frame.y + 1.2, -frame.z)` for
+  cars and trails (also `zs = centerline.map(p => -p.z)` for the camera).
+- `TileMap.tsx`: `cx={-tile.tx}`, `cy={-tile.tz}`. SVG y grows downwards, so
+  that is `(-x, -z)` on screen.
+
+The header comment in `downtown.ts` used to say `(x, y, -z)`, which is only half
+the transform and is why map previews kept coming out mirrored; it is corrected.
+
 ## Tiles
 
 `world = local + T[(place, extra)]`. The tile frames share one orientation;
