@@ -5,6 +5,7 @@ import { Button, Card, CardBody, Input, Label } from 'reactstrap';
 import Layout from '../components/Layout';
 import Replay3D from '../components/Replay3D';
 import type { CameraMode } from '../components/Replay3D';
+import TileMap from '../components/TileMap';
 import { trackById } from '../lib/tracks';
 
 interface Player {
@@ -324,7 +325,6 @@ export default function Replay({ replay }: { replay: Replay }) {
                             followKey={followKey}
                             segments={segmentRanges}
                             wrecks={wrecks}
-                            showTiles={showTiles}
                         />
                         <div className="d-flex align-items-center gap-2 mt-3">
                             <Button
@@ -392,7 +392,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     onChange={(event) => setShowTiles(event.target.checked)}
                                 />
                                 <Label for="show-tiles" className="form-check-label small text-secondary">
-                                    Tile numbers
+                                    Tile map
                                 </Label>
                             </div>
                             {cameraMode === 'follow' && (
@@ -428,6 +428,18 @@ export default function Replay({ replay }: { replay: Replay }) {
                             {track
                                 ? 'A map needs a surveyed race on this track: two laps, one hugging each edge, with the second player parked on the grid. Until then the cars cannot be placed, but the start grid and the race events below still come straight from the telemetry.'
                                 : 'The replay does not carry a track byte, so the viewer cannot choose a map. The server sends it from now on; matches stored before that, or races where the host never sent the lobby setup, have none.'}
+                        </p>
+                    </CardBody>
+                </Card>
+            )}
+            {trackModel && showTiles && (
+                <Card className="mb-3">
+                    <CardBody>
+                        <h6 className="mb-2">Tile map</h6>
+                        <TileMap track={trackModel} />
+                        <p className="text-secondary small mb-0 mt-2">
+                            The centreline as the road, and every tile of the table as its index. Hover a number for its
+                            tile key. The index is the one the mapping walks, so a jump here is a jump there.
                         </p>
                     </CardBody>
                 </Card>

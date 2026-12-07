@@ -74,11 +74,12 @@ Result: one path per unbroken run. Trails are drawn per lap piece, so a wreck
 leaves a gap instead of a line sliding across the map. Measured against the
 centreline, the mapped cars sit about 9 m off it on average.
 
-**Tile numbers**: the checkbox under the camera control labels every tile with
-its index in the table order (the order `mapFrames` walks) and its
-`place:extra` key. Labels scale with the camera distance and are hidden beyond
-400 m, so they are for looking at a section, not the whole map. They make a
-duplicate key, a skipped instance or a gap obvious.
+**Tile map**: the checkbox under the camera control adds a 2D map under the 3D
+view: the centreline as the road and every tile as its index dot, with its
+`place:extra` key on hover. It is drawn from the same table, so the numbers run
+in the order `mapFrames` walks — a jump, a duplicate key or a gap is visible
+directly. The 3D view itself does not label tiles: flat text on the ground was
+illegible at any useful zoom.
 
 Known limits: missing keys are only interpolated, and the table itself carries
 the reconstruction's errors (below).
