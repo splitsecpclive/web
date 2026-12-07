@@ -708,8 +708,8 @@ export default function Replay3D({
 }) {
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
-    const speedRef = useRef(1);
-    const [speedLabel, setSpeedLabel] = useState('1.00x');
+    const speedRef = useRef(2.5);
+    const [speedLabel, setSpeedLabel] = useState('2.50x');
     const [locked, setLocked] = useState(false);
     const [hint, setHint] = useState(false);
     const [speedNotice, setSpeedNotice] = useState(false);
@@ -1106,6 +1106,75 @@ export default function Replay3D({
         grid.position.set(cx, -0.2, cz);
         scene.add(grid);
 
+        // Finish line: a checkerboard across the road where the centreline
+        // starts, which is the line crossing the survey lap began at.
+        const startPoint = track.centerline[0];
+        if (startPoint) {
+            const ahead = track.centerline[1] ?? startPoint;
+            const along = Math.hypot(ahead.x - startPoint.x, ahead.z - startPoint.z) || 1;
+            const ux = (ahead.x - startPoint.x) / along;
+            const uz = (ahead.z - startPoint.z) / along;
+            const nx = -uz;
+            const nz = ux;
+            const half = Math.max(20, startPoint.width / 2 + 15);
+            const depth = 16;
+            const corner = (sideSign: number, alongSign: number) => [
+                -(startPoint.x + nx * half * sideSign + ux * (depth / 2) * alongSign),
+                startPoint.y + 0.8,
+                -(startPoint.z + nz * half * sideSign + uz * (depth / 2) * alongSign),
+            ];
+            // The squares are geometry, not a texture: crisp at any zoom and
+            // impossible for the canvas to come out blank.
+            const columns = 8;
+            const rows = 4;
+            const positions: number[] = [];
+            const colours: number[] = [];
+            const push = (quad: number[][], shade: number) => {
+                for (const point of [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]) {
+                    positions.push(point[0], point[1], point[2]);
+                    colours.push(shade, shade, shade);
+                }
+            };
+            for (let column = 0; column < columns; column += 1) {
+                for (let row = 0; row < rows; row += 1) {
+                    const s0 = -1 + (2 * column) / columns;
+                    const s1 = -1 + (2 * (column + 1)) / columns;
+                    const a0 = -1 + (2 * row) / rows;
+                    const a1 = -1 + (2 * (row + 1)) / rows;
+                    const shade = (column + row) % 2 === 0 ? 1 : 0.07;
+                    push([corner(s0, a0), corner(s1, a0), corner(s1, a1), corner(s0, a1)], shade);
+                }
+            }
+            // A banner over the road as well: a flat strip this far out is only
+            // a few pixels, the gate is what can be spotted at the default zoom.
+            const bannerHeight = 24;
+            const bannerRows = 6;
+            const banner = (side: number, up: number) => [
+                -(startPoint.x + nx * half * side),
+                startPoint.y + 1 + up * bannerHeight,
+                -(startPoint.z + nz * half * side),
+            ];
+            for (let column = 0; column < columns; column += 1) {
+                for (let row = 0; row < bannerRows; row += 1) {
+                    const s0 = -1 + (2 * column) / columns;
+                    const s1 = -1 + (2 * (column + 1)) / columns;
+                    const h0 = row / bannerRows;
+                    const h1 = (row + 1) / bannerRows;
+                    const shade = (column + row) % 2 === 0 ? 1 : 0.07;
+                    push([banner(s0, h0), banner(s1, h0), banner(s1, h1), banner(s0, h1)], shade);
+                }
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+            const line = new THREE.Mesh(
+                geometry,
+                new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+            );
+            line.renderOrder = 3;
+            scene.add(line);
+        }
+
         // Tile cells: a band of road from each tile's crossing to the next one,
         // drawn as a quad and tinted alternately. The game only sends a tile id
         // and the position inside that tile's frame — no bounds, no shape — so
@@ -1129,7 +1198,7 @@ export default function Replay3D({
                 }
             }
             normals.push({ nx: best.nx, nz: best.nz });
-            heights.push(best.y);
+            heights.push(tile.ty);
         }
 
         const halfRoad = 13;
@@ -1231,6 +1300,14 @@ export default function Replay3D({
             'background:rgba(9,11,14,0.88);color:#dbeafe;font-size:12px;white-space:nowrap;display:none;' +
             'border:1px solid rgba(120,170,220,0.5)';
         element.appendChild(tooltip);
+
+        const readout = document.createElement('div');
+        readout.style.cssText =
+            'position:absolute;right:10px;bottom:10px;padding:3px 7px;border-radius:4px;' +
+            'background:rgba(9,11,14,0.75);color:#8fa8c0;font-size:11px;' +
+            'font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap';
+        element.appendChild(readout);
+        let lastReadout = 0;
 
         const raycaster = new THREE.Raycaster();
         const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1360,6 +1437,13 @@ export default function Replay3D({
                 yaw,
                 pitch,
             };
+            if (now - lastReadout > 200) {
+                lastReadout = now;
+                readout.textContent =
+                    `x ${camera.position.x.toFixed(0)} y ${camera.position.y.toFixed(0)} ` +
+                    `z ${camera.position.z.toFixed(0)} · yaw ${((yaw * 180) / Math.PI).toFixed(0)}° ` +
+                    `pitch ${((pitch * 180) / Math.PI).toFixed(0)}°`;
+            }
             renderer.render(scene, camera);
             state.raf = requestAnimationFrame(animate);
         };
@@ -1374,6 +1458,7 @@ export default function Replay3D({
             renderer.domElement.removeEventListener('pointermove', onHover);
             document.removeEventListener('pointerlockchange', onLockChange);
             document.removeEventListener('wheel', onAnyWheel);
+            readout.remove();
             tooltip.remove();
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
             renderer.domElement.removeEventListener('pointercancel', onPointerUp);

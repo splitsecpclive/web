@@ -398,15 +398,18 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     Tile boundaries
                                 </Label>
                             </div>
-                            <Button
-                                color="secondary"
-                                size="sm"
-                                outline
-                                type="button"
-                                onClick={() => setResetToken((value) => value + 1)}
-                            >
-                                Reset view
-                            </Button>
+                            <div>
+                                <Label className="small text-secondary mb-1 d-block">&nbsp;</Label>
+                                <Button
+                                    color="secondary"
+                                    size="sm"
+                                    outline
+                                    type="button"
+                                    onClick={() => setResetToken((value) => value + 1)}
+                                >
+                                    Reset view
+                                </Button>
+                            </div>
                             {cameraMode === 'follow' && (
                                 <div>
                                     <Label for="follow-player" className="small text-secondary mb-1">
