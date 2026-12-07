@@ -757,6 +757,7 @@ function ribbonGeometry(
     high: number,
     from?: number,
     to?: number,
+    suspect?: Set<number>,
 ): THREE.BufferGeometry {
     const points = track.centerline;
     const count = points.length;
@@ -789,9 +790,15 @@ function ribbonGeometry(
         positions.push(-(points[index].x + nx * half), points[index].y, -(points[index].z + nz * half));
         positions.push(-(points[index].x - nx * half), points[index].y, -(points[index].z - nz * half));
         const height = heightRamp(points[index].y, low, high);
+        const pink = suspect?.has(index) ?? false;
         for (let edge = 0; edge < 2; edge += 1) {
-            baseColours.push(0.16, 0.19, 0.23);
-            heightColours.push(...height);
+            if (pink) {
+                baseColours.push(1, 0.08, 0.6);
+                heightColours.push(1, 0.08, 0.6);
+            } else {
+                baseColours.push(0.16, 0.19, 0.23);
+                heightColours.push(...height);
+            }
         }
     }
 
@@ -811,6 +818,63 @@ function ribbonGeometry(
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
+}
+
+/**
+ * Whether a world position has road under it: the surveyed ribbon (with its
+ * width) or the branch. Used to paint anything off the road bright pink.
+ */
+function segmentDistance(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const length = dx * dx + dz * dz;
+    const part = length > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / length)) : 0;
+    return Math.hypot(x - (ax + dx * part), z - (az + dz * part));
+}
+
+/** Test against the drawn segments, not circles at the points: that is the surface. */
+function onRoad(track: TrackModel, x: number, z: number): boolean {
+    const points = track.centerline;
+    for (let index = 0; index < points.length; index += 1) {
+        const a = points[index];
+        const b = points[(index + 1) % points.length];
+        const halfA = Math.max(MIN_ROAD_WIDTH, a.width * ROAD_WIDTH_SCALE) / 2 + 2;
+        const halfB = Math.max(MIN_ROAD_WIDTH, b.width * ROAD_WIDTH_SCALE) / 2 + 2;
+        if (segmentDistance(x, z, a.x, a.z, b.x, b.z) <= Math.max(halfA, halfB)) return true;
+    }
+    for (let index = 0; index + 1 < branchPath.length; index += 1) {
+        const a = branchPath[index];
+        const b = branchPath[index + 1];
+        const halfA = (branchWidths[`${a.place}:${a.extra}`] ?? 20) / 2;
+        const halfB = (branchWidths[`${b.place}:${b.extra}`] ?? 20) / 2;
+        if (segmentDistance(x, z, a.x, a.z, b.x, b.z) <= Math.max(halfA, halfB) + 3) return true;
+    }
+    return false;
+}
+
+/**
+ * Centreline points where the road sits above a car under it, which cannot be
+ * right: the road is the surface the car rests on.
+ */
+function roadAboveCars(track: TrackModel, world: { smoothed: WorldFrame[] }[]): Set<number> {
+    const suspect = new Set<number>();
+    for (const car of world) {
+        for (const frame of car.smoothed) {
+            let best = -1;
+            let bestDistance = Number.POSITIVE_INFINITY;
+            for (let index = 0; index < track.centerline.length; index += 1) {
+                const point = track.centerline[index];
+                const distance = (point.x - frame.x) ** 2 + (point.z - frame.z) ** 2;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            }
+            if (best < 0 || Math.sqrt(bestDistance) > 12) continue;
+            if (track.centerline[best].y > frame.y + 1.5) suspect.add(best);
+        }
+    }
+    return suspect;
 }
 
 function trailGeometry(frames: WorldFrame[]): {
@@ -1256,10 +1320,11 @@ export default function Replay3D({
                 side: THREE.DoubleSide,
             });
         const range = branchRange(track);
+        const suspect = roadAboveCars(track, world);
         // The old road is its own mesh so it can be made see-through when the
         // route change closes it; one mesh could not be partly transparent.
         const ribbon = new THREE.Mesh(
-            ribbonGeometry(track, lowHeight, highHeight, range?.rejoin, range?.leave),
+            ribbonGeometry(track, lowHeight, highHeight, range?.rejoin, range?.leave, suspect),
             roadMaterial(),
         );
         ribbon.userData.standard = ribbon.material;
@@ -1270,7 +1335,7 @@ export default function Replay3D({
         scene.add(ribbon);
         const closedRoad = range
             ? new THREE.Mesh(
-                  ribbonGeometry(track, lowHeight, highHeight, range.leave, range.rejoin),
+                  ribbonGeometry(track, lowHeight, highHeight, range.leave, range.rejoin, suspect),
                   roadMaterial(),
               )
             : null;
@@ -1771,7 +1836,14 @@ export default function Replay3D({
                 const baseColours: number[] = [];
                 const heightColours: number[] = [];
                 const base = new THREE.Color(car.color);
+                const offRoad = frames.map((frame) => !onRoad(track, frame.x, frame.z));
                 for (let vertex = 0; vertex < trailPositions.count; vertex += 1) {
+                    const frame = Math.min(frames.length - 1, Math.floor(vertex / samples));
+                    if (offRoad[frame]) {
+                        baseColours.push(1, 0.1, 0.62);
+                        heightColours.push(1, 0.1, 0.62);
+                        continue;
+                    }
                     baseColours.push(base.r, base.g, base.b);
                     const [r, g, b] = heightRamp(trailPositions.getY(vertex) - 1.2, low, high);
                     heightColours.push(r, g, b);
@@ -2013,7 +2085,10 @@ export default function Replay3D({
                     material.depthWrite = !wrecked;
                     // Height mode paints the car by its elevation, the same ramp
                     // the road uses, so a flat screenshot still shows the climb.
-                    if (heightMap) {
+                    if (!onRoad(track, -position.x, -position.z)) {
+                        material.color.setRGB(1, 0.1, 0.62);
+                        material.emissive.setRGB(1, 0.1, 0.62);
+                    } else if (heightMap) {
                         const [r, g, b] = heightRamp(position.y, low, high);
                         material.color.setRGB(r, g, b);
                         material.emissive.setRGB(r, g, b);

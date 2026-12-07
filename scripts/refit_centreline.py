@@ -101,12 +101,14 @@ def main() -> None:
             out[index] = sum(known) / len(known)
         return out
 
-    shift_x = smooth([s[0] if s else None for s in shifts], window=1)
-    shift_z = smooth([s[1] if s else None for s in shifts], window=1)
-    # Widths are the noisiest part of a survey, and a 13 m step between
-    # neighbours draws a plate. Smooth with a max, not a mean: averaging would
-    # pull the envelope back below a line that a lap really drove.
-    smoothed_width = [None] * len(widths)
+    # A smooth centre and a smooth edge, not a per-point zigzag: the boundary
+    # should swell to the outlier and come back, like a real road.
+    shift_x = smooth([s[0] if s else None for s in shifts], window=4)
+    shift_z = smooth([s[1] if s else None for s in shifts], window=4)
+    # Widths are the noisiest part of a survey. First take the widest value in a
+    # small window so a single outlier lap still swells the road, then average
+    # over a wide window so the edge is a curve rather than a staircase.
+    peaks = [None] * len(widths)
     for index in range(len(widths)):
         window = [
             widths[(index + step) % len(widths)]
@@ -114,7 +116,17 @@ def main() -> None:
             if widths[(index + step) % len(widths)] is not None
         ]
         if window:
-            smoothed_width[index] = max(window)
+            peaks[index] = max(window)
+
+    smoothed_width = [None] * len(widths)
+    for index in range(len(widths)):
+        window = [
+            peaks[(index + step) % len(widths)]
+            for step in range(-6, 7)
+            if peaks[(index + step) % len(widths)] is not None
+        ]
+        if window:
+            smoothed_width[index] = sum(window) / len(window)
 
     moved = 0
     for index, (px, py, pz, width) in enumerate(points):
