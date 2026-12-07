@@ -29,11 +29,10 @@ car numbers. They drive the kill feed and break the trails.
 ## Tiles
 
 `world = local + T[(place, extra)]`. The tile frames share one orientation;
-only their origins differ. The reconstruction in
-`server/docs/track-reconstruction.md` built `T` and the centreline from match 24
-(two laps, one hugging each edge) and it is shipped in
-`web/resources/js/lib/tracks/downtown.ts` (213 tiles, ~1 lap, 188 centreline
-points).
+only their origins differ. The table shipped in
+`web/resources/js/lib/tracks/downtown.ts` is the match-87 survey (203 tiles,
+189 centreline points, 3.78 km a lap), rebuilt from the clean left and right
+laps described in `server/docs/track-reconstruction.md`.
 
 which model the page uses comes from the match's own `track` byte (0-14, the
 host's lobby message), through the registry in
