@@ -1035,6 +1035,13 @@ export default function Replay3D({
         };
         document.addEventListener('pointerlockchange', onLockChange);
 
+        // Once the pointer is captured the page must not scroll at all, however
+        // the wheel event is routed.
+        const onAnyWheel = (event: WheelEvent) => {
+            if (document.pointerLockElement === renderer.domElement) event.preventDefault();
+        };
+        document.addEventListener('wheel', onAnyWheel, { passive: false });
+
         renderer.domElement.addEventListener('pointerdown', onPointerDown);
         renderer.domElement.addEventListener('pointermove', onPointerMove);
         renderer.domElement.addEventListener('pointerup', onPointerUp);
@@ -1355,6 +1362,7 @@ export default function Replay3D({
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
             renderer.domElement.removeEventListener('pointermove', onHover);
             document.removeEventListener('pointerlockchange', onLockChange);
+            document.removeEventListener('wheel', onAnyWheel);
             tooltip.remove();
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
             renderer.domElement.removeEventListener('pointercancel', onPointerUp);
