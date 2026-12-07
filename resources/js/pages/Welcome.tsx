@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, Trophy, UserPlus } from 'lucide-react';
 
+import compare from '../../content/compare.md';
 import connect from '../../content/connect.md';
 import Backdrop from '../components/Backdrop';
 import Credit from '../components/Credit';
@@ -84,6 +85,10 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
                 <Connect />
             </div>
 
+            <div className="position-relative page page-wide w-100 px-3 pb-3">
+                <Compare />
+            </div>
+
             <footer className="position-relative align-self-stretch d-flex flex-column align-items-center gap-2 p-3 text-center">
                 <div className="card welcome-glass px-3 py-2">
                     <Disclaimer className="mb-1" />
@@ -101,6 +106,18 @@ function Connect() {
             <div className="card-body px-4">
                 <h2 className="h5 text-center mb-3">How to connect</h2>
                 <div className="connect small" dangerouslySetInnerHTML={{ __html: connect }} />
+            </div>
+        </section>
+    );
+}
+
+/** What this server, Split/Second: Revised and Back on Air each do, as checked on 2026-12-05. */
+function Compare() {
+    return (
+        <section className="card welcome-glass">
+            <div className="card-body px-4">
+                <h2 className="h5 text-center mb-3">How it compares</h2>
+                <div className="compare small" dangerouslySetInnerHTML={{ __html: compare }} />
             </div>
         </section>
     );

@@ -191,3 +191,28 @@
     color: #fff;
     text-decoration: none;
 }
+
+/* resources/content/compare.md, rendered: a table wider than a phone scrolls sideways. */
+.compare > :last-child {
+    margin-bottom: 0;
+}
+
+.compare table {
+    display: block;
+    overflow-x: auto;
+    margin-bottom: 1rem;
+    border-collapse: collapse;
+}
+
+.compare th,
+.compare td {
+    min-width: 11rem;
+    padding: 0.4rem 0.5rem;
+    vertical-align: top;
+    border-top: var(--bs-border-width) solid var(--bs-border-color);
+}
+
+.compare td:first-child {
+    min-width: 8rem;
+    font-weight: 600;
+}
