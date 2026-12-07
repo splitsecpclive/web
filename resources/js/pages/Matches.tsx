@@ -3,6 +3,7 @@ import { Clock, MapPin, Trophy, Users } from 'lucide-react';
 import { Badge, Card, CardBody, Table } from 'reactstrap';
 
 import Layout from '../components/Layout';
+import { trackName } from '../lib/tracks';
 
 interface Player {
     pid: number;
@@ -28,30 +29,8 @@ const MODES: Record<number, string> = {
     7: 'Survival',
 };
 
-const TRACKS = [
-    'Airport Terminal',
-    'Dry Docks',
-    'Ferry Wharf',
-    'Port Bridge',
-    'Downtown Central',
-    'Expressway',
-    'Construction Site',
-    'Power Plant',
-    'Storm Drain',
-    'Canyon',
-    'Airplane Graveyard',
-    'Downtown Circuit',
-    'Storm Drain Speedway',
-    'Warehouse Strip',
-    'Desert Run',
-];
-
 function modeName(mode: number | null) {
     return mode === null ? 'Unknown' : (MODES[mode] ?? `Mode ${mode}`);
-}
-
-function trackName(track: number | null) {
-    return track === null ? 'Unknown' : (TRACKS[track] ?? `Track ${track}`);
 }
 
 function when(startedAt: string) {
@@ -147,8 +126,8 @@ export default function Matches({ matches }: { matches: Match[] }) {
                 </CardBody>
             </Card>
             <p className="small text-secondary mt-3 mb-0">
-                The latest {matches.length} matches. Replays are stored privately; the viewer only receives decoded
-                car frames.
+                The latest {matches.length} matches. Replays are stored privately; the viewer only receives decoded car
+                frames.
             </p>
         </Layout>
     );

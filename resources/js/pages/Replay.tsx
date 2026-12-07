@@ -5,7 +5,7 @@ import { Button, Card, CardBody, Input, Label } from 'reactstrap';
 import Layout from '../components/Layout';
 import Replay3D from '../components/Replay3D';
 import type { CameraMode } from '../components/Replay3D';
-import { downtownCentral } from '../lib/tracks/downtown';
+import { trackById } from '../lib/tracks';
 
 interface Player {
     pid: number;
@@ -41,6 +41,8 @@ interface ReplayCar {
 interface Replay {
     id: number;
     cell: number;
+    /** The track byte from the tunnel, 0-14; null when the host never sent it. */
+    track?: number | null;
     players: Player[];
     frames: Frame[];
     events?: ReplayEvent[];
@@ -139,6 +141,8 @@ function EventText({ event }: { event: ReplayEvent }) {
 }
 
 export default function Replay({ replay }: { replay: Replay }) {
+    const track = trackById(replay.track);
+    const trackModel = track?.model ?? null;
     const segments = useMemo(() => segmentsOf(replay.frames), [replay.frames]);
     const frames = useMemo(() => segments.flatMap((segment) => segment.frames), [segments]);
     const segmentRanges = useMemo(
@@ -241,6 +245,47 @@ export default function Replay({ replay }: { replay: Replay }) {
         return list;
     }, [events, timelineEnd]);
 
+    /**
+     * The grid the game put each car on, straight from the telemetry: the first
+     * race frame, its tile, its position inside that tile, and how long the car
+     * then stood still. Slots are about 8 m apart, so this is the number the
+     * mapped start has to match. It needs no track model, which makes it the
+     * one start view that works for every track.
+     */
+    const grid = useMemo(() => {
+        if (!segments.length) return [];
+        const start = segments[0].start;
+        const until = Math.min(segments[0].end, start + 15_000);
+        const grouped = new Map<number, Frame[]>();
+        for (const frame of replay.frames) {
+            if (frame.t < start || frame.t > until) continue;
+            if (frame.place === 255 && frame.x === 0 && frame.z === 0) continue;
+            if (frame.y <= -20 || frame.y >= 20) continue;
+            const list = grouped.get(frame.car);
+            if (list) list.push(frame);
+            else grouped.set(frame.car, [frame]);
+        }
+        return [...grouped.entries()]
+            .map(([car, groupFrames]) => {
+                const sorted = groupFrames.sort((a, b) => a.t - b.t);
+                const first = sorted[0];
+                const moved = sorted.find((frame) => Math.hypot(frame.x - first.x, frame.z - first.z) > 3);
+                return {
+                    car,
+                    number: carNumbers.get(car) ?? car,
+                    color: colorForCar(car),
+                    t: first.t,
+                    place: first.place,
+                    extra: first.extra,
+                    x: first.x,
+                    y: first.y,
+                    z: first.z,
+                    held: moved ? moved.t - first.t : null,
+                };
+            })
+            .sort((a, b) => a.t - b.t || a.number - b.number);
+    }, [replay.frames, segments, carNumbers]);
+
     useEffect(() => {
         if (!vehicles.length) {
             if (followKey) setFollowKey('');
@@ -257,8 +302,9 @@ export default function Replay({ replay }: { replay: Replay }) {
     return (
         <Layout title={`Replay #${replay.id}`} wide>
             <p className="text-secondary">
-                Reconstructed 3D view of Downtown Central. Each car is drawn as a continuous line along the timeline;
-                the positions are decoded from the race tunnel, and no packets or player addresses are shown.
+                {trackModel
+                    ? `Reconstructed 3D view of ${trackModel.name}. Each car is drawn as a continuous line along the timeline; the positions are decoded from the race tunnel, and no packets or player addresses are shown.`
+                    : `Race telemetry from ${track ? track.name : 'an unknown track'}. There is no reconstructed map for this track yet, so the cars cannot be placed in 3D; the timeline, the raw grid and the race events are below.`}
             </p>
             {replay.players.length > 0 && (
                 <p className="text-secondary small">
@@ -266,97 +312,166 @@ export default function Replay({ replay }: { replay: Replay }) {
                     not record which car each player drove, so cars are labelled by the game&apos;s car number.
                 </p>
             )}
-            <Card className="mb-3">
-                <CardBody>
-                    <Replay3D
-                        track={downtownCentral}
-                        cars={cars}
-                        time={shownTime}
-                        mode={cameraMode}
-                        followKey={followKey}
-                        segments={segmentRanges}
-                        wrecks={wrecks}
-                    />
-                    <div className="d-flex align-items-center gap-2 mt-3">
-                        <Button
-                            color="primary"
-                            size="sm"
-                            aria-label={playing ? 'Pause' : 'Play'}
-                            title={playing ? 'Pause' : 'Play'}
-                            onClick={() => {
-                                if (shownTime >= timelineEnd) setTime(timelineStart);
-                                setPlaying((value) => !value);
-                            }}
-                        >
-                            {playing ? <Pause size={14} /> : <Play size={14} />}
-                        </Button>
-                        <Button
-                            color="secondary"
-                            size="sm"
-                            outline
-                            aria-label="Restart"
-                            title="Restart"
-                            onClick={() => {
-                                setPlaying(false);
-                                setTime(timelineStart);
-                            }}
-                        >
-                            <RotateCcw size={14} />
-                        </Button>
-                        <input
-                            type="range"
-                            className="form-range flex-grow-1"
-                            min={0}
-                            max={Math.max(0, maxTime - timelineStart)}
-                            step={50}
-                            value={shownTime - timelineStart}
-                            onChange={(event) => {
-                                setPlaying(false);
-                                setTime(Number(event.target.value) + timelineStart);
-                            }}
+            {trackModel ? (
+                <Card className="mb-3">
+                    <CardBody>
+                        <Replay3D
+                            track={trackModel}
+                            cars={cars}
+                            time={shownTime}
+                            mode={cameraMode}
+                            followKey={followKey}
+                            segments={segmentRanges}
+                            wrecks={wrecks}
                         />
-                        <span className="text-nowrap small text-secondary">
-                            {seconds(shownTime - timelineStart)} / {seconds(timelineEnd - timelineStart)}
-                        </span>
-                    </div>
-                    <div className="d-flex flex-wrap align-items-end gap-2 mt-3">
-                        <div>
-                            <Label for="camera-mode" className="small text-secondary mb-1">
-                                Camera
-                            </Label>
-                            <Input
-                                id="camera-mode"
-                                type="select"
-                                value={cameraMode}
-                                onChange={(event) => setCameraMode(event.target.value as CameraMode)}
+                        <div className="d-flex align-items-center gap-2 mt-3">
+                            <Button
+                                color="primary"
+                                size="sm"
+                                aria-label={playing ? 'Pause' : 'Play'}
+                                title={playing ? 'Pause' : 'Play'}
+                                onClick={() => {
+                                    if (shownTime >= timelineEnd) setTime(timelineStart);
+                                    setPlaying((value) => !value);
+                                }}
                             >
-                                <option value="free">Free camera</option>
-                                <option value="follow">Follow car</option>
-                            </Input>
+                                {playing ? <Pause size={14} /> : <Play size={14} />}
+                            </Button>
+                            <Button
+                                color="secondary"
+                                size="sm"
+                                outline
+                                aria-label="Restart"
+                                title="Restart"
+                                onClick={() => {
+                                    setPlaying(false);
+                                    setTime(timelineStart);
+                                }}
+                            >
+                                <RotateCcw size={14} />
+                            </Button>
+                            <input
+                                type="range"
+                                className="form-range flex-grow-1"
+                                min={0}
+                                max={Math.max(0, maxTime - timelineStart)}
+                                step={50}
+                                value={shownTime - timelineStart}
+                                onChange={(event) => {
+                                    setPlaying(false);
+                                    setTime(Number(event.target.value) + timelineStart);
+                                }}
+                            />
+                            <span className="text-nowrap small text-secondary">
+                                {seconds(shownTime - timelineStart)} / {seconds(timelineEnd - timelineStart)}
+                            </span>
                         </div>
-                        {cameraMode === 'follow' && (
+                        <div className="d-flex flex-wrap align-items-end gap-2 mt-3">
                             <div>
-                                <Label for="follow-player" className="small text-secondary mb-1">
-                                    Follow car
+                                <Label for="camera-mode" className="small text-secondary mb-1">
+                                    Camera
                                 </Label>
                                 <Input
-                                    id="follow-player"
+                                    id="camera-mode"
                                     type="select"
-                                    value={followKey}
-                                    onChange={(event) => setFollowKey(event.target.value)}
-                                    style={{ minWidth: 220 }}
+                                    value={cameraMode}
+                                    onChange={(event) => setCameraMode(event.target.value as CameraMode)}
                                 >
-                                    {vehicles.map((vehicle) => (
-                                        <option key={vehicle.key} value={vehicle.key}>
-                                            {vehicle.name}
-                                        </option>
-                                    ))}
+                                    <option value="free">Free camera</option>
+                                    <option value="follow">Follow car</option>
                                 </Input>
                             </div>
-                        )}
-                    </div>
-                </CardBody>
-            </Card>
+                            {cameraMode === 'follow' && (
+                                <div>
+                                    <Label for="follow-player" className="small text-secondary mb-1">
+                                        Follow car
+                                    </Label>
+                                    <Input
+                                        id="follow-player"
+                                        type="select"
+                                        value={followKey}
+                                        onChange={(event) => setFollowKey(event.target.value)}
+                                        style={{ minWidth: 220 }}
+                                    >
+                                        {vehicles.map((vehicle) => (
+                                            <option key={vehicle.key} value={vehicle.key}>
+                                                {vehicle.name}
+                                            </option>
+                                        ))}
+                                    </Input>
+                                </div>
+                            )}
+                        </div>
+                    </CardBody>
+                </Card>
+            ) : (
+                <Card className="mb-3">
+                    <CardBody>
+                        <h6 className="mb-2">
+                            {track ? `No map for ${track.name} yet` : 'No track recorded for this match'}
+                        </h6>
+                        <p className="text-secondary small mb-0">
+                            {track
+                                ? 'A map needs a surveyed race on this track: two laps, one hugging each edge, with the second player parked on the grid. Until then the cars cannot be placed, but the start grid and the race events below still come straight from the telemetry.'
+                                : 'The replay does not carry a track byte, so the viewer cannot choose a map. The server sends it from now on; matches stored before that, or races where the host never sent the lobby setup, have none.'}
+                        </p>
+                    </CardBody>
+                </Card>
+            )}
+            {grid.length > 0 && (
+                <Card className="mb-3">
+                    <CardBody>
+                        <h6 className="mb-2">Start grid</h6>
+                        <div className="table-responsive">
+                            <table className="table table-sm table-borderless align-middle mb-0 small">
+                                <thead>
+                                    <tr className="text-secondary">
+                                        <th>Car</th>
+                                        <th>Tile</th>
+                                        <th>x</th>
+                                        <th>y</th>
+                                        <th>z</th>
+                                        <th>Held</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {grid.map((row) => (
+                                        <tr key={`grid-${row.car}`}>
+                                            <td className="text-nowrap">
+                                                <span
+                                                    style={{
+                                                        display: 'inline-block',
+                                                        width: 10,
+                                                        height: 10,
+                                                        borderRadius: 999,
+                                                        marginRight: 6,
+                                                        background: row.color,
+                                                    }}
+                                                />
+                                                Car {row.number}
+                                            </td>
+                                            <td className="text-nowrap">
+                                                {row.place}:{row.extra}
+                                            </td>
+                                            <td className="text-nowrap">{row.x.toFixed(1)}</td>
+                                            <td className="text-nowrap">{row.y.toFixed(1)}</td>
+                                            <td className="text-nowrap">{row.z.toFixed(1)}</td>
+                                            <td className="text-nowrap">
+                                                {row.held === null ? 'still' : `${(row.held / 1000).toFixed(1)} s`}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        <p className="text-secondary small mb-0">
+                            The first frame of the race as the game sent it: the tile the car is in and its position
+                            inside that tile, before any mapping. Slots are about 8 m apart, so the 3D start has to
+                            reproduce these numbers. Held is how long the car then stood still.
+                        </p>
+                    </CardBody>
+                </Card>
+            )}
             {events.length > 0 && (
                 <Card className="mb-3">
                     <CardBody>

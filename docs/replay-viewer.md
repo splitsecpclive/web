@@ -35,6 +35,13 @@ only their origins differ. The reconstruction in
 `web/resources/js/lib/tracks/downtown.ts` (213 tiles, ~1 lap, 188 centreline
 points).
 
+which model the page uses comes from the match's own `track` byte (0-14, the
+host's lobby message), through the registry in
+`web/resources/js/lib/tracks/index.ts`. Only Downtown Central (4) has a model
+so far. A match on any other track shows the timeline, the race events and the
+**start grid** instead of the 3D view, rather than drawing it on the wrong
+track.
+
 Two things make this table fragile:
 
 - **The same key occurs more than once per lap.** `place` is a reusable tile id,
@@ -66,6 +73,28 @@ centreline, the mapped cars sit about 9 m off it on average.
 
 Known limits: missing keys are only interpolated, and the table itself carries
 the reconstruction's errors (below).
+
+## Start grid
+
+The page lists every car's first race frame before any mapping: its tile
+(`place:extra`), the tile-local `x/y/z`, and how long the car then stood still.
+It needs no track model, so it works on a track that has not been surveyed.
+
+Two known problems with the mapped start are still open:
+
+- **Order.** `progressOf` ranks by arc length along the centreline. A car behind
+  the line is forced to a small negative value, but the grid stagger is ~8 m and
+  the mapped positions carry ±10-40 m of tile-change noise, so the first seconds
+  of order are noise rather than classification. The `0x6f` progress message can
+  cross-check the leader at a given moment, not the grid.
+- **Tile instance.** `mapFrames` gives the first frame the tile instance nearest
+  index 0, so a grid tile that repeats later in the lap can be mapped to the
+  wrong instance. The start grid table shows the raw key, so a repeat is
+  visible.
+
+A race where nobody moves for the first ~5 s (once with AIs, once without) puts
+every slot's real tile and offset in the replay, which is the cheapest way to
+settle both.
 
 ## Race positions (estimate)
 
@@ -229,7 +258,16 @@ capture where the names can be read next to known cars.
 
 ## More data would help
 
-- 2-3 more AI races on Downtown Central, with the player finishing first, mid
+- **A survey race per track**: two laps, AIs off, lap 1 on the left edge and
+  lap 2 on the right, the second player parked on its grid slot, no route
+  change, no wrecks. The recipe and what it produces are in
+  `server/docs/track-reconstruction.md`. Do Expressway (5) first: tracks 4, 5
+  and 6 share the internal level `downtown`, so it tells us how much of the
+  table can be shared.
+- **A grid race per track**: nobody moves for the first ~5 s, once with a full
+  AI field and once without, then finish. This is the data the start display
+  needs.
+- 2-3 AI races on Downtown Central, with the player finishing first, mid
   and **last**. A last-place finish is the decisive one: it tells us whether the
   transmitted AI positions can be used for the race order at all.
 - Keep recording the video alongside the replay; the HUD and the livery numbers
@@ -242,7 +280,9 @@ capture where the names can be read next to known cars.
 
 - `resources/js/components/Replay3D.tsx`: tile mapping, trails, cameras,
   positions, 3D view.
-- `resources/js/pages/Replay.tsx`: timeline, grouping, kill feed, follow select.
+- `resources/js/pages/Replay.tsx`: timeline, grouping, kill feed, follow select,
+  start grid table, track pick.
+- `resources/js/lib/tracks/index.ts`: the track list and which one has a model.
 - `resources/js/lib/tracks/downtown.ts`: baked tiles and centreline.
 - `server/src/replay.rs`: frames, events, car numbering.
 - `server/docs/track-reconstruction.md`: how the table and centreline were made.
