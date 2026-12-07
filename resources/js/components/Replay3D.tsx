@@ -60,6 +60,8 @@ interface SceneView {
     cars: CarView[];
     /** The road a route change opened, once the cars have used it. */
     branch: THREE.Object3D | null;
+    /** The surveyed road the route change closes, drawn dark on the same switch. */
+    superseded: THREE.Object3D | null;
     branchStart: number;
     /** The tile grid, its cell shading and the hover highlight. */
     cells: THREE.LineSegments;
@@ -592,6 +594,71 @@ function branchGeometry(): THREE.BufferGeometry {
         const a = index * 2;
         indices.push(a, a + 1, a + 3, a, a + 3, a + 2);
     }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+}
+
+/**
+ * The surveyed road the route change closes: the centreline from where the
+ * branch leaves to where it rejoins, drawn dark once the branch opens.
+ */
+function supersededGeometry(track: TrackModel): THREE.BufferGeometry | null {
+    const points = track.centerline;
+    if (points.length < 4 || branchPath.length < 2) return null;
+    const nearest = (target: { x: number; z: number }) => {
+        let best = 0;
+        let bestDistance = Number.POSITIVE_INFINITY;
+        points.forEach((point, index) => {
+            const distance = Math.hypot(point.x - target.x, point.z - target.z);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = index;
+            }
+        });
+        return best;
+    };
+    const from = nearest(branchPath[0]);
+    const to = nearest(branchPath[branchPath.length - 1]);
+    const order: number[] = [];
+    for (let index = from; ; index = (index + 1) % points.length) {
+        order.push(index);
+        if (index === to) break;
+        if (order.length > points.length) return null;
+    }
+    if (order.length < 2) return null;
+
+    const positions: number[] = [];
+    const indices: number[] = [];
+    order.forEach((index, slot) => {
+        const previous = points[(index - 1 + points.length) % points.length];
+        const next = points[(index + 1) % points.length];
+        const dx = next.x - previous.x;
+        const dz = next.z - previous.z;
+        const length = Math.hypot(dx, dz) || 1;
+        const nx = -dz / length;
+        const nz = dx / length;
+        const half = Math.max(MIN_ROAD_WIDTH, points[index].width) / 2 + 2;
+        positions.push(
+            -(points[index].x + nx * half),
+            points[index].y + 0.05,
+            -(points[index].z + nz * half),
+        );
+        positions.push(
+            -(points[index].x - nx * half),
+            points[index].y + 0.05,
+            -(points[index].z - nz * half),
+        );
+        if (slot > 0) {
+            const a = (slot - 1) * 2;
+            const b = a + 1;
+            const c = slot * 2;
+            const d = c + 1;
+            indices.push(a, b, d, a, d, c);
+        }
+    });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
@@ -1357,6 +1424,7 @@ export default function Replay3D({
             follow,
             reset,
             branch: null,
+            superseded: null,
             branchStart: 0,
             cells,
             quads,
@@ -1376,6 +1444,25 @@ export default function Replay3D({
             scene.add(mesh);
             state.branch = mesh;
             state.branchStart = branch.start;
+
+            const closed = supersededGeometry(track);
+            if (closed) {
+                const overlay = new THREE.Mesh(
+                    closed,
+                    new THREE.MeshStandardMaterial({
+                        color: 0x0d1218,
+                        roughness: 1,
+                        metalness: 0,
+                        transparent: true,
+                        opacity: 0.86,
+                        depthWrite: false,
+                        side: THREE.DoubleSide,
+                    }),
+                );
+                overlay.renderOrder = 1;
+                scene.add(overlay);
+                state.superseded = overlay;
+            }
         }
         view.current = state;
 
@@ -1609,6 +1696,7 @@ export default function Replay3D({
         });
 
         if (state.branch) state.branch.visible = time >= state.branchStart;
+        if (state.superseded) state.superseded.visible = time >= state.branchStart;
 
         const followed = world.find((car) => car.key === followKey);
         state.follow(followed?.smoothed ?? null, time);

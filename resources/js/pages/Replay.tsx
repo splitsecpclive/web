@@ -152,6 +152,11 @@ export default function Replay({ replay }: { replay: Replay }) {
     );
     const timelineStart = segments[0]?.start ?? 0;
     const timelineEnd = segments[segments.length - 1]?.end ?? 0;
+    // A link can open the replay at a moment: ?t=<milliseconds>.
+    const requestedTime = useMemo(() => {
+        const value = Number(new URLSearchParams(window.location.search).get('t'));
+        return Number.isFinite(value) && value > 0 ? value : null;
+    }, []);
     const [time, setTime] = useState(timelineStart);
     const [playing, setPlaying] = useState(false);
     const [cameraMode, setCameraMode] = useState<CameraMode>('free');
@@ -161,8 +166,12 @@ export default function Replay({ replay }: { replay: Replay }) {
 
     useEffect(() => {
         setPlaying(false);
-        setTime(timelineStart);
-    }, [timelineStart]);
+        setTime(
+            requestedTime === null
+                ? timelineStart
+                : Math.max(timelineStart, Math.min(timelineEnd, requestedTime)),
+        );
+    }, [timelineStart, timelineEnd, requestedTime]);
 
     useEffect(() => {
         if (!playing) return;
