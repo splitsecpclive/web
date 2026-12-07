@@ -20,7 +20,10 @@ sys.path.insert(0, "scripts")
 import derive_tiles as d
 
 MODEL = Path("resources/js/lib/tracks/downtown.ts")
-REACH = 60.0
+# A sample belongs to the road section it is actually driving on. The main line
+# passes close to itself at the hairpin, and the route-change branch crosses it,
+# so a generous radius counts another road's cars as this road's width.
+REACH = 20.0
 
 
 def main() -> None:
@@ -57,6 +60,36 @@ def main() -> None:
     print(f"{len(samples)} normal-road car positions from {len(paths)} races")
 
     count = len(points)
+
+    def nearest_segment(sx, sz):
+        best = 0
+        best_distance = math.inf
+        for index in range(count):
+            a = points[index]
+            b = points[(index + 1) % count]
+            dx = b[0] - a[0]
+            dz = b[2] - a[2]
+            length2 = dx * dx + dz * dz
+            part = 0.0
+            if length2 > 0:
+                part = ((sx - a[0]) * dx + (sz - a[2]) * dz) / length2
+                part = max(0.0, min(1.0, part))
+            distance = math.hypot(sx - (a[0] + dx * part), sz - (a[2] + dz * part))
+            if distance < best_distance:
+                best_distance = distance
+                best = index
+        return best, best_distance
+
+    # Assign every sample to the segment it is actually driving on. The main
+    # road passes close to itself at the hairpin and the route-change branch
+    # crosses it, so a radius around a point counts another road's cars and the
+    # width balloons into a plate that covers both.
+    buckets: list[list[tuple[float, float]]] = [[] for _ in range(count)]
+    for sx, sz in samples:
+        index, distance = nearest_segment(sx, sz)
+        if distance <= REACH:
+            buckets[index].append((sx, sz))
+
     shifts: list[tuple[float, float] | None] = []
     widths: list[float | None] = []
     for index, (px, py, pz, width) in enumerate(points):
@@ -66,10 +99,10 @@ def main() -> None:
         length = math.hypot(dx, dz) or 1
         nx, nz = -dz / length, dx / length
         offsets = []
-        for sx, sz in samples:
-            if (sx - px) ** 2 + (sz - pz) ** 2 > REACH * REACH:
-                continue
-            offsets.append((sx - px) * nx + (sz - pz) * nz)
+        for step in (-1, 0, 1):
+            for sx, sz in buckets[(index + step) % count]:
+                offsets.append((sx - px) * nx + (sz - pz) * nz)
+        offsets = [value for value in offsets if abs(value) <= REACH]
         # Each lap passes a point a handful of times, so the threshold has to be
         # low or whole sections (the jump area) never get measured at all.
         if len(offsets) < 4:
@@ -77,11 +110,10 @@ def main() -> None:
             widths.append(None)
             continue
         offsets.sort()
-        # The road has to cover every line that was actually driven: in the
-        # jumping section a lap can hug the edge much further out than the rest,
-        # so take the extremes. The centreline moves to the midpoint of the two
-        # extremes, not to the mean of all samples: the mean follows where the
-        # car mostly drove and would sit off-centre when one edge was missed.
+        # The road has to cover every line that was actually driven: take the
+        # extremes and put the centre at their midpoint, not at the mean, which
+        # follows where most cars drove and sits off-centre when an edge is
+        # only reached once.
         low = offsets[0]
         high = offsets[-1]
         shifts.append(((low + high) / 2 * nx, (low + high) / 2 * nz))
@@ -101,32 +133,11 @@ def main() -> None:
             out[index] = sum(known) / len(known)
         return out
 
-    # A smooth centre and a smooth edge, not a per-point zigzag: the boundary
-    # should swell to the outlier and come back, like a real road.
-    shift_x = smooth([s[0] if s else None for s in shifts], window=4)
-    shift_z = smooth([s[1] if s else None for s in shifts], window=4)
-    # Widths are the noisiest part of a survey. First take the widest value in a
-    # small window so a single outlier lap still swells the road, then average
-    # over a wide window so the edge is a curve rather than a staircase.
-    peaks = [None] * len(widths)
-    for index in range(len(widths)):
-        window = [
-            widths[(index + step) % len(widths)]
-            for step in range(-2, 3)
-            if widths[(index + step) % len(widths)] is not None
-        ]
-        if window:
-            peaks[index] = max(window)
-
-    smoothed_width = [None] * len(widths)
-    for index in range(len(widths)):
-        window = [
-            peaks[(index + step) % len(widths)]
-            for step in range(-6, 7)
-            if peaks[(index + step) % len(widths)] is not None
-        ]
-        if window:
-            smoothed_width[index] = sum(window) / len(window)
+    shift_x = smooth([s[0] if s else None for s in shifts])
+    shift_z = smooth([s[1] if s else None for s in shifts])
+    # Widths are the noisiest part of a survey; one point's spread is not the
+    # road's width, and a 13 m step between neighbours draws a plate.
+    smoothed_width = smooth(widths, window=5)
 
     moved = 0
     for index, (px, py, pz, width) in enumerate(points):
@@ -136,8 +147,7 @@ def main() -> None:
         points[index][0] = px + (sx if apply else 0.0)
         points[index][2] = pz + (sz if apply else 0.0)
         if apply and smoothed_width[index] is not None:
-            # No upper limit: the road has to reach whatever width was driven.
-            points[index][3] = max(8.0, smoothed_width[index])
+            points[index][3] = max(8.0, min(40.0, smoothed_width[index]))
 
     # Height is deliberately left alone: the cars are placed with each tile's
     # ty, so the centreline must keep the same chain or they float above it.

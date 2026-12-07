@@ -253,17 +253,6 @@ def clean_branch_passes(cars, resolved, surveyed):
     return left, right
 
 
-def _nearest(point, others):
-    best = None
-    best_distance = math.inf
-    for other in others:
-        distance = math.hypot(other[0] - point[0], other[2] - point[2])
-        if distance < best_distance:
-            best_distance = distance
-            best = other
-    return best, best_distance
-
-
 def read_centreline(path: Path) -> list[tuple[float, float]]:
     body = re.search(
         r"centerline:\s*\[(.*?)\n\s*\]", path.read_text(encoding="utf-8"), re.S
@@ -307,27 +296,62 @@ def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, mode
     if right is None:
         print("no clean branch pass in this race")
         return False
-    reference = left if left else right
 
     # The centreline sits between the two lines; the width is their separation.
+    # Pair each point with the closest point on the *segments* of the other lap,
+    # not with the closest of its samples: the samples are metres apart, so on a
+    # steep ramp the nearest sample can be metres up the slope and averaging its
+    # height floats the road above the car driving under it.
+    def foot_on(point, path):
+        best = None
+        best_distance = math.inf
+        for a, b in zip(path, path[1:]):
+            dx = b[0] - a[0]
+            dz = b[2] - a[2]
+            length2 = dx * dx + dz * dz
+            part = 0.0
+            if length2 > 0:
+                part = ((point[0] - a[0]) * dx + (point[2] - a[2]) * dz) / length2
+                part = max(0.0, min(1.0, part))
+            x = a[0] + dx * part
+            z = a[2] + dz * part
+            distance = math.hypot(x - point[0], z - point[2])
+            if distance < best_distance:
+                best_distance = distance
+                best = (x, a[1] + (b[1] - a[1]) * part, z)
+        return best, best_distance
+
     centre = []
     distances = []
-    for point in right:
-        other, distance = _nearest(point, reference)
-        if other is None:
-            continue
-        centre.append(((point[0] + other[0]) / 2, (point[1] + other[1]) / 2, (point[2] + other[2]) / 2, point[3]))
-        distances.append(distance)
+    if left is not None and right is not None:
+        for point in right:
+            other, distance = foot_on(point, left)
+            centre.append(
+                (
+                    (point[0] + other[0]) / 2,
+                    (point[1] + other[1]) / 2,
+                    (point[2] + other[2]) / 2,
+                    point[3],
+                )
+            )
+            distances.append(distance)
+    else:
+        for point in right:
+            centre.append(point)
+            distances.append(0.0)
 
-    # Smooth the centre so nearest-point matching cannot zigzag it.
+    # Smooth the centre so nearest-point matching cannot zigzag it, but only
+    # lightly in height: on a ramp a wide average lifts the road off the surface
+    # the wheels actually drove on.
     smoothed = []
     for index in range(len(centre)):
-        window = centre[max(0, index - 3) : index + 4]
+        wide = centre[max(0, index - 3) : index + 4]
+        narrow = centre[max(0, index - 1) : index + 2]
         smoothed.append(
             (
-                sum(p[0] for p in window) / len(window),
-                sum(p[1] for p in window) / len(window),
-                sum(p[2] for p in window) / len(window),
+                sum(p[0] for p in wide) / len(wide),
+                sum(p[1] for p in narrow) / len(narrow),
+                sum(p[2] for p in wide) / len(wide),
                 centre[index][3],
             )
         )
