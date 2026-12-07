@@ -62,8 +62,8 @@ interface SceneView {
     ribbon: THREE.Mesh;
     /** The road a route change opened, once the cars have used it. */
     branch: THREE.Object3D | null;
-    /** The surveyed road the route change closes, drawn dark on the same switch. */
-    superseded: THREE.Object3D | null;
+    /** The surveyed road the route change closes; made see-through on the switch. */
+    closedRoad: THREE.Mesh | null;
     branchStart: number;
     /** The tile grid, its cell shading and the hover highlight. */
     cells: THREE.LineSegments;
@@ -709,15 +709,52 @@ function heightRamp(value: number, min: number, max: number): [number, number, n
     ];
 }
 
-function ribbonGeometry(track: TrackModel, low: number, high: number): THREE.BufferGeometry {
+/** Where the route change leaves and rejoins the surveyed loop, as indices. */
+function branchRange(track: TrackModel): { leave: number; rejoin: number } | null {
+    const points = track.centerline;
+    if (points.length < 4 || branchPath.length < 2) return null;
+    const nearest = (target: { x: number; z: number }) => {
+        let best = 0;
+        let bestDistance = Number.POSITIVE_INFINITY;
+        points.forEach((point, index) => {
+            const distance = Math.hypot(point.x - target.x, point.z - target.z);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = index;
+            }
+        });
+        return best;
+    };
+    const leave = nearest(branchPath[0]);
+    const rejoin = nearest(branchPath[branchPath.length - 1]);
+    return leave === rejoin ? null : { leave, rejoin };
+}
+
+function ribbonGeometry(
+    track: TrackModel,
+    low: number,
+    high: number,
+    from?: number,
+    to?: number,
+): THREE.BufferGeometry {
     const points = track.centerline;
     const count = points.length;
     const positions: number[] = [];
     const indices: number[] = [];
     const baseColours: number[] = [];
     const heightColours: number[] = [];
+    const order: number[] = [];
+    if (from === undefined || to === undefined) {
+        for (let index = 0; index < count; index += 1) order.push(index);
+    } else {
+        for (let index = from; ; index = (index + 1) % count) {
+            order.push(index);
+            if (index === to) break;
+            if (order.length > count) break;
+        }
+    }
 
-    for (let index = 0; index < count; index += 1) {
+    for (const index of order) {
         const previous = points[(index - 1 + count) % count];
         const next = points[(index + 1) % count];
         const dx = next.x - previous.x;
@@ -737,12 +774,11 @@ function ribbonGeometry(track: TrackModel, low: number, high: number): THREE.Buf
         }
     }
 
-    for (let index = 0; index < count; index += 1) {
-        const next = (index + 1) % count;
-        const a = index * 2;
+    for (let slot = 0; slot + 1 < order.length; slot += 1) {
+        const a = slot * 2;
         const b = a + 1;
-        const c = next * 2;
-        const d = c + 1;
+        const c = a + 2;
+        const d = a + 3;
         indices.push(a, b, d, a, d, c);
     }
 
@@ -1190,23 +1226,44 @@ export default function Replay3D({
         const heightPoints = [...track.centerline.map((point) => point.y), ...branchPath.map((point) => point.y)];
         const lowHeight = Math.min(...heightPoints);
         const highHeight = Math.max(...heightPoints);
-        const ribbon = new THREE.Mesh(
-            ribbonGeometry(track, lowHeight, highHeight),
+        const roadMaterial = () =>
             new THREE.MeshStandardMaterial({
                 color: 0xffffff,
                 vertexColors: true,
                 roughness: 0.95,
                 metalness: 0.05,
                 side: THREE.DoubleSide,
-            }),
+            });
+        const range = branchRange(track);
+        // The old road is its own mesh so it can be made see-through when the
+        // route change closes it; one mesh could not be partly transparent.
+        const ribbon = new THREE.Mesh(
+            ribbonGeometry(track, lowHeight, highHeight, range?.rejoin, range?.leave),
+            roadMaterial(),
         );
-        // Height mode is read best unlit: the vertex colours are the elevation.
         ribbon.userData.standard = ribbon.material;
         ribbon.userData.basic = new THREE.MeshBasicMaterial({
             vertexColors: true,
             side: THREE.DoubleSide,
         });
         scene.add(ribbon);
+        const closedRoad = range
+            ? new THREE.Mesh(
+                  ribbonGeometry(track, lowHeight, highHeight, range.leave, range.rejoin),
+                  roadMaterial(),
+              )
+            : null;
+        if (closedRoad) {
+            closedRoad.userData.standard = closedRoad.material;
+            closedRoad.userData.basic = new THREE.MeshBasicMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.25,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+            });
+            scene.add(closedRoad);
+        }
 
         const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x4f6b86 });
         for (const side of [-1, 1]) {
@@ -1513,7 +1570,7 @@ export default function Replay3D({
             reset,
             ribbon,
             branch: null,
-            superseded: null,
+            closedRoad,
             branchStart: 0,
             cells,
             quads,
@@ -1540,24 +1597,6 @@ export default function Replay3D({
             state.branch = mesh;
             state.branchStart = branch.start;
 
-            const closed = supersededGeometry(track);
-            if (closed) {
-                const overlay = new THREE.Mesh(
-                    closed,
-                    new THREE.MeshStandardMaterial({
-                        color: 0x0d1218,
-                        roughness: 1,
-                        metalness: 0,
-                        transparent: true,
-                        opacity: 0.86,
-                        depthWrite: false,
-                        side: THREE.DoubleSide,
-                    }),
-                );
-                overlay.renderOrder = 1;
-                scene.add(overlay);
-                state.superseded = overlay;
-            }
         }
         view.current = state;
 
@@ -1676,6 +1715,9 @@ export default function Replay3D({
     useEffect(() => {
         const state = view.current;
         if (!state) return;
+        const heightPoints = [...track.centerline.map((point) => point.y), ...branchPath.map((point) => point.y)];
+        const low = Math.min(...heightPoints);
+        const high = Math.max(...heightPoints);
 
         for (const car of state.cars) {
             for (const trail of car.trails) {
@@ -1694,10 +1736,37 @@ export default function Replay3D({
             });
         }
 
-        state.cars = world.map((car) => {
+        state.cars = world.map((car, carIndex) => {
             const trails = car.laps.map((frames) => {
                 const { geometry, samples, curve } = trailGeometry(frames);
-                const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: car.color }));
+                // Flat car colour by default; the elevation ramp in height mode.
+                const trailPositions = geometry.getAttribute('position');
+                const baseColours: number[] = [];
+                const heightColours: number[] = [];
+                const base = new THREE.Color(car.color);
+                for (let vertex = 0; vertex < trailPositions.count; vertex += 1) {
+                    baseColours.push(base.r, base.g, base.b);
+                    const [r, g, b] = heightRamp(trailPositions.getY(vertex) - 1.2, low, high);
+                    heightColours.push(r, g, b);
+                }
+                geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
+                geometry.userData.baseColours = baseColours;
+                geometry.userData.heightColours = heightColours;
+                // The second car's trail is dashed: these two cars can pick the
+                // same colour, and two identical lines are unreadable.
+                const dashed = carIndex % 2 === 1;
+                const line = new THREE.Line(
+                    geometry,
+                    dashed
+                        ? new THREE.LineDashedMaterial({
+                              color: 0xffffff,
+                              vertexColors: true,
+                              dashSize: 5,
+                              gapSize: 3,
+                          })
+                        : new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true }),
+                );
+                if (dashed) line.computeLineDistances();
                 line.visible = false;
                 state.scene.add(line);
                 return { line, frames, samples, curve };
@@ -1754,6 +1823,42 @@ export default function Replay3D({
             branchMesh.material = (
                 heightMap ? branchMesh.userData.basic : branchMesh.userData.standard
             ) as THREE.Material;
+        }
+        const closedRoad = view.current?.closedRoad;
+        if (closedRoad) {
+            const closedGeometry = closedRoad.geometry;
+            const closedBase = closedGeometry.userData.baseColours as number[] | undefined;
+            const closedHeight = closedGeometry.userData.heightColours as number[] | undefined;
+            const closedColours = heightMap ? closedHeight : closedBase;
+            if (closedColours) {
+                closedGeometry.setAttribute(
+                    'color',
+                    new THREE.Float32BufferAttribute(closedColours, 3),
+                );
+            }
+            const material = (
+                heightMap ? closedRoad.userData.basic : closedRoad.userData.standard
+            ) as THREE.MeshStandardMaterial;
+            const fading = timeRef.current >= (view.current?.branchStart ?? Number.POSITIVE_INFINITY);
+            material.transparent = fading;
+            material.opacity = fading ? 0.25 : 1;
+            material.depthWrite = !fading;
+            closedRoad.material = material;
+        }
+        // Trails carry both colour sets; swap whichever the mode needs.
+        for (const car of view.current?.cars ?? []) {
+            for (const trail of car.trails) {
+                const trailGeometry = trail.line.geometry;
+                const trailBase = trailGeometry.userData.baseColours as number[] | undefined;
+                const trailHeight = trailGeometry.userData.heightColours as number[] | undefined;
+                const trailColours = heightMap ? trailHeight : trailBase;
+                if (trailColours) {
+                    trailGeometry.setAttribute(
+                        'color',
+                        new THREE.Float32BufferAttribute(trailColours, 3),
+                    );
+                }
+            }
         }
     }, [heightMap]);
 
@@ -1873,7 +1978,19 @@ export default function Replay3D({
         });
 
         if (state.branch) state.branch.visible = time >= state.branchStart;
-        if (state.superseded) state.superseded.visible = time >= state.branchStart;
+        // The closed road stays in place but turns see-through, so whatever runs
+        // under it (the dropped tower's jumps) shows through.
+        if (state.closedRoad) {
+            const fading = time >= state.branchStart;
+            const standard = state.closedRoad.userData.standard as THREE.MeshStandardMaterial;
+            const basic = state.closedRoad.userData.basic as THREE.MeshBasicMaterial;
+            for (const material of [standard, basic]) {
+                material.transparent = fading;
+                material.opacity = fading ? 0.25 : 1;
+                material.depthWrite = !fading;
+                material.needsUpdate = true;
+            }
+        }
 
         const followed = world.find((car) => car.key === followKey);
         state.follow(followed?.smoothed ?? null, time);
