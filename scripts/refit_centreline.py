@@ -70,14 +70,18 @@ def main() -> None:
             if (sx - px) ** 2 + (sz - pz) ** 2 > REACH * REACH:
                 continue
             offsets.append((sx - px) * nx + (sz - pz) * nz)
-        if len(offsets) < 40:
+        # Each lap passes a point a handful of times, so the threshold has to be
+        # low or whole sections (the jump area) never get measured at all.
+        if len(offsets) < 4:
             shifts.append(None)
             widths.append(None)
             continue
         offsets.sort()
         # The road has to cover every line that was actually driven: in the
         # jumping section a lap can hug the edge much further out than the rest,
-        # so take the envelope rather than a trimmed percentile.
+        # so take the extremes. The centreline moves to the midpoint of the two
+        # extremes, not to the mean of all samples: the mean follows where the
+        # car mostly drove and would sit off-centre when one edge was missed.
         low = offsets[0]
         high = offsets[-1]
         shifts.append(((low + high) / 2 * nx, (low + high) / 2 * nz))
