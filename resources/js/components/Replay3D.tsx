@@ -594,9 +594,9 @@ function numberAt(values: number[], frames: WorldFrame[], time: number): number 
     return values[index] + ((values[index + 1] ?? values[index]) - values[index]) * part;
 }
 
-/** A ribbon along the reconstructed branch, with the measured width. */
-function branchGeometry(low: number, high: number): THREE.BufferGeometry {
-    const frames = branchPath;
+/** A ribbon along the reconstructed branch, up to where it rejoins the road. */
+function branchGeometry(low: number, high: number, to?: number): THREE.BufferGeometry {
+    const frames = to === undefined ? branchPath : branchPath.slice(0, Math.max(2, to + 1));
     const positions: number[] = [];
     const indices: number[] = [];
     const baseColours: number[] = [];
@@ -609,11 +609,23 @@ function branchGeometry(low: number, high: number): THREE.BufferGeometry {
         const length = Math.hypot(dx, dz) || 1;
         const nx = -dz / length;
         const nz = dx / length;
-        const surveyed = branchWidths[`${frames[index].place}:${frames[index].extra}`];
-        const width = Math.max(MIN_ROAD_WIDTH, (surveyed ?? 20) * ROAD_WIDTH_SCALE);
-        const half = roadHalfWidth(width);
-        positions.push(-(frames[index].x + nx * half), frames[index].y, -(frames[index].z + nz * half));
-        positions.push(-(frames[index].x - nx * half), frames[index].y, -(frames[index].z - nz * half));
+        const stored = frames[index].half;
+        // Draw the widest line any branch lap took, but keep the bank measured
+        // between the two reference runs: the surface passes through both of
+        // them and continues at that slope out to the wider edge.
+        const surveyedWidth = Math.max(
+            MIN_ROAD_WIDTH,
+            (branchWidths[`${frames[index].place}:${frames[index].extra}`] ?? 20) * ROAD_WIDTH_SCALE,
+        );
+        const radius = bendRadius(previous, frames[index], next);
+        const half = Math.min(Math.max(stored > 0.5 ? stored : 0, roadHalfWidth(surveyedWidth)), radius * 0.85);
+        const slope = stored > 0.5 ? (frames[index].bank ?? 0) / (2 * stored) : 0;
+        // Lift the branch a few centimetres off the main ribbon: where the two
+        // surfaces are the same road they are coplanar, and coplanar faces
+        // z-fight. The offset is too small to see as a step.
+        const lift = frames[index].y + 0.06;
+        positions.push(-(frames[index].x + nx * half), lift + slope * half, -(frames[index].z + nz * half));
+        positions.push(-(frames[index].x - nx * half), lift - slope * half, -(frames[index].z - nz * half));
         const height = heightRamp(frames[index].y, low, high);
         for (let edge = 0; edge < 2; edge += 1) {
             baseColours.push(0.21, 0.25, 0.30);
@@ -722,6 +734,30 @@ function heightRamp(value: number, min: number, max: number): [number, number, n
 }
 
 /** Where the route change leaves and rejoins the surveyed loop, as indices. */
+function branchMergeIndex(track: TrackModel): number {
+    let far = 0;
+    let farDistance = -1;
+    const distances = branchPath.map((point) => {
+        let best = Number.POSITIVE_INFINITY;
+        for (const other of track.centerline) {
+            best = Math.min(best, Math.hypot(point.x - other.x, point.z - other.z));
+        }
+        return best;
+    });
+    distances.forEach((distance, index) => {
+        if (distance > farDistance) {
+            farDistance = distance;
+            far = index;
+        }
+    });
+    // After the far side of the detour the branch comes back onto the main
+    // road; that is where the two surfaces become one.
+    for (let index = far; index < distances.length; index += 1) {
+        if (distances[index] <= 12) return index;
+    }
+    return branchPath.length - 1;
+}
+
 function branchRange(track: TrackModel): { leave: number; rejoin: number } | null {
     const points = track.centerline;
     if (points.length < 4 || branchPath.length < 2) return null;
@@ -738,19 +774,24 @@ function branchRange(track: TrackModel): { leave: number; rejoin: number } | nul
         return best;
     };
     const leave = nearest(branchPath[0]);
-    // The branch's own line runs on the old road after the merge, so the closed
-    // arc ends at the last tile the surveyed model does not have (211), not at
-    // the route's final tile (106): the road from the merge on is still driven.
-    const surveyed = new Set(track.tiles.map((tile) => `${tile.place}:${tile.extra}`));
-    let merge = branchPath.length - 1;
-    for (let index = branchPath.length - 1; index >= 0; index -= 1) {
-        if (!surveyed.has(`${branchPath[index].place}:${branchPath[index].extra}`)) {
-            merge = index;
-            break;
-        }
-    }
-    const rejoin = nearest(branchPath[merge]);
+    const rejoin = nearest(branchPath[branchMergeIndex(track)]);
     return leave === rejoin ? null : { leave, rejoin };
+}
+
+/**
+ * Radius of the circle through three points: how tightly the road bends. A
+ * ribbon wider than the bend folds over itself on the inside of the corner,
+ * which draws the dark wedges that look like torn geometry.
+ */
+function bendRadius(previous: { x: number; z: number }, point: { x: number; z: number }, next: { x: number; z: number }): number {
+    const a = Math.hypot(point.x - previous.x, point.z - previous.z);
+    const b = Math.hypot(next.x - point.x, next.z - point.z);
+    const c = Math.hypot(next.x - previous.x, next.z - previous.z);
+    const area = Math.abs(
+        (point.x - previous.x) * (next.z - previous.z) - (point.z - previous.z) * (next.x - previous.x),
+    ) / 2;
+    if (area < 0.01) return Number.POSITIVE_INFINITY;
+    return (a * b * c) / (4 * area);
 }
 
 function ribbonGeometry(
@@ -788,7 +829,10 @@ function ribbonGeometry(
         const nz = dx / length;
         // The base road keeps its surveyed width; the margin is only for the
         // route-change branch (ranchGeometry).
-        const half = Math.max(MIN_ROAD_WIDTH, points[index].width * ROAD_WIDTH_SCALE) / 2 + 2;
+        // A ribbon wider than the bend folds over itself on the inside of
+        // the corner, so the corner caps the width.
+        const wanted = Math.max(MIN_ROAD_WIDTH, points[index].width * ROAD_WIDTH_SCALE) / 2 + 2;
+        const half = Math.min(wanted, bendRadius(previous, points[index], next) * 0.85);
         positions.push(-(points[index].x + nx * half), points[index].y, -(points[index].z + nz * half));
         positions.push(-(points[index].x - nx * half), points[index].y, -(points[index].z - nz * half));
         const height = heightRamp(points[index].y, low, high);
@@ -856,33 +900,69 @@ function onRoad(track: TrackModel, x: number, z: number): boolean {
     return false;
 }
 
+function nearestDistance(points: { x: number; z: number }[], x: number, z: number): number {
+    let best = Number.POSITIVE_INFINITY;
+    for (const point of points) {
+        const distance = (point.x - x) ** 2 + (point.z - z) ** 2;
+        if (distance < best) best = distance;
+    }
+    return Math.sqrt(best);
+}
+
 /**
- * Road points that sit above a car passing under them, which cannot be right:
- * the road is the surface the car rests on.
+ * Road points that sit above a car passing under them. The path the car is
+ * actually driving is the only one that can be wrong: the branch jumps over the
+ * main road, and a car underneath it there is a real overpass, not a bad road.
  *
- * Every frame of every car is tested, so the whole road is checked regardless
- * of what the replay is showing. Cars that fell out of the map after a wreck
- * (their y plunges far below the level) are ignored.
+ * For the branch the lower edge is tested, not the middle, because the ribbon
+ * is banked.
  */
 function roadAboveCars(
-    points: { x: number; y: number; z: number }[],
+    points: { x: number; y: number; z: number; bank?: number }[],
+    other: { x: number; z: number }[],
     world: { smoothed: WorldFrame[] }[],
 ): Set<number> {
     const suspect = new Set<number>();
+    const count = points.length;
     for (const car of world) {
         for (const frame of car.smoothed) {
             if (frame.y < -40) continue;
-            let best = -1;
+            // Project onto the road surface, not onto the nearest point: the
+            // points are metres apart, and on a ramp the nearest one is already
+            // higher or lower than the surface under the car.
+            let bestIndex = -1;
+            let bestPart = 0;
             let bestDistance = Number.POSITIVE_INFINITY;
-            for (let index = 0; index < points.length; index += 1) {
-                const distance = (points[index].x - frame.x) ** 2 + (points[index].z - frame.z) ** 2;
+            for (let index = 0; index < count; index += 1) {
+                const a = points[index];
+                const b = points[(index + 1) % count];
+                const dx = b.x - a.x;
+                const dz = b.z - a.z;
+                const length2 = dx * dx + dz * dz;
+                let part = 0;
+                if (length2 > 0) {
+                    part = ((frame.x - a.x) * dx + (frame.z - a.z) * dz) / length2;
+                    part = Math.max(0, Math.min(1, part));
+                }
+                const distance = Math.hypot(frame.x - (a.x + dx * part), frame.z - (a.z + dz * part));
                 if (distance < bestDistance) {
                     bestDistance = distance;
-                    best = index;
+                    bestIndex = index;
+                    bestPart = part;
                 }
             }
-            if (best < 0 || Math.sqrt(bestDistance) > 12) continue;
-            if (points[best].y > frame.y + 1.5) suspect.add(best);
+            if (bestIndex < 0 || bestDistance > 12) continue;
+            // A car nearer to the other route is driving that one instead.
+            if (nearestDistance(other, frame.x, frame.z) < bestDistance) continue;
+            const a = points[bestIndex];
+            const b = points[(bestIndex + 1) % count];
+            const surface = a.y + (b.y - a.y) * bestPart;
+            const bank = (a.bank ?? 0) + ((b.bank ?? 0) - (a.bank ?? 0)) * bestPart;
+            const lower = surface - Math.abs(bank) / 2;
+            // A difference of many metres is a road underneath, not a road
+            // hovering over a car: the branch crosses above the main line and
+            // the jumps leave the ground. Only a small gap is a real error.
+            if (lower > frame.y + 1.5 && lower - frame.y < 8) suspect.add(bestIndex);
         }
     }
     return suspect;
@@ -1381,7 +1461,16 @@ export default function Replay3D({
         scene.add(ribbon);
         const closedRoad = range
             ? new THREE.Mesh(
-                  ribbonGeometry(track, lowHeight, highHeight, range.leave, range.rejoin),
+                  // Inset by a couple of points at each end: the branch now
+                  // covers the join, and a faded old road drawn over it leaves
+                  // a dark seam that reads as torn geometry.
+                  ribbonGeometry(
+                      track,
+                      lowHeight,
+                      highHeight,
+                      (range.leave + 2) % track.centerline.length,
+                      (range.rejoin - 2 + track.centerline.length) % track.centerline.length,
+                  ),
                   roadMaterial(),
               )
             : null;
@@ -1710,7 +1799,7 @@ export default function Replay3D({
         };
         if (branch) {
             const mesh = new THREE.Mesh(
-                branchGeometry(lowHeight, highHeight),
+                branchGeometry(lowHeight, highHeight, branchMergeIndex(track)),
                 new THREE.MeshStandardMaterial({
                     color: 0xffffff,
                     vertexColors: true,
@@ -1943,7 +2032,7 @@ export default function Replay3D({
         // for sitting above one. The closed road is drawn from the same
         // centreline, so it shares the main road's set.
         const painted = heightMapRef.current;
-        const above = roadAboveCars(track.centerline, world);
+        const above = roadAboveCars(track.centerline, branchPath, world);
         if (state.ribbon) paintAboveRoad(state.ribbon.geometry, above, [0.16, 0.19, 0.23], painted);
         if (state.closedRoad) {
             paintAboveRoad(state.closedRoad.geometry, above, [0.16, 0.19, 0.23], painted);
@@ -1951,7 +2040,7 @@ export default function Replay3D({
         if (state.branch instanceof THREE.Mesh) {
             paintAboveRoad(
                 state.branch.geometry,
-                roadAboveCars(branchPath, world),
+                roadAboveCars(branchPath, track.centerline, world),
                 [0.21, 0.25, 0.3],
                 painted,
             );

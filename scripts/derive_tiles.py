@@ -253,13 +253,15 @@ def clean_branch_passes(cars, resolved, surveyed):
     return left, right
 
 
-def read_centreline(path: Path) -> list[tuple[float, float]]:
+def read_centreline(path: Path) -> list[tuple[float, float, float]]:
     body = re.search(
         r"centerline:\s*\[(.*?)\n\s*\]", path.read_text(encoding="utf-8"), re.S
     ).group(1)
     return [
-        (float(a), float(c))
-        for a, c in re.findall(r"\{\s*x: (-?[\d.]+),\s*y: -?[\d.]+,?\s*z: (-?[\d.]+)", body)
+        (float(a), float(b), float(c))
+        for a, b, c in re.findall(
+            r"\{\s*x: (-?[\d.]+),\s*y: (-?[\d.]+),\s*z: (-?[\d.]+),", body
+        )
     ]
 
 
@@ -274,34 +276,41 @@ def blend_into_road(points, road, head=8, tail=18):
         return points
 
     def nearest(x, z):
-        return min(road, key=lambda other: (other[0] - x) ** 2 + (other[1] - z) ** 2)
+        return min(road, key=lambda other: (other[0] - x) ** 2 + (other[2] - z) ** 2)
 
     out = [list(point) for point in points]
     for index in range(head):
         weight = (head - index) / head
-        x, y, z, key = out[index]
-        rx, rz = nearest(x, z)
-        out[index] = [x * (1 - weight) + rx * weight, y, z * (1 - weight) + rz * weight, key]
+        x, y, z, key, *rest = out[index]
+        rx, ry, rz = nearest(x, z)
+        out[index] = [x * (1 - weight) + rx * weight, y, z * (1 - weight) + rz * weight, key, *rest]
     for step in range(tail):
         index = -1 - step
         weight = (step + 1) / tail
-        x, y, z, key = out[index]
-        rx, rz = nearest(x, z)
-        out[index] = [x * (1 - weight) + rx * weight, y, z * (1 - weight) + rz * weight, key]
+        x, y, z, key, *rest = out[index]
+        rx, ry, rz = nearest(x, z)
+        out[index] = [x * (1 - weight) + rx * weight, y, z * (1 - weight) + rz * weight, key, *rest]
     return [tuple(point) for point in out]
 
 
-def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, model) -> bool:
-    left, right = clean_branch_passes(cars, resolved, set(model))
-    if right is None:
-        print("no clean branch pass in this race")
+def write_branch(races, resolved, path: Path, widths_path: Path, centreline, model) -> bool:
+    surveyed = set(model)
+    pairs = []
+    for cars in races:
+        left, right = clean_branch_passes(cars, resolved, surveyed)
+        if right is not None:
+            pairs.append((left, right))
+    if not pairs:
+        print("no clean branch pass in any race")
         return False
+    # The longest pair draws the ribbon; every pair widens it.
+    left, right = max(pairs, key=lambda pair: len(pair[1]))
 
-    # The centreline sits between the two lines; the width is their separation.
-    # Pair each point with the closest point on the *segments* of the other lap,
-    # not with the closest of its samples: the samples are metres apart, so on a
-    # steep ramp the nearest sample can be metres up the slope and averaging its
-    # height floats the road above the car driving under it.
+    # The centreline sits between the two lines. Pair each point with the closest
+    # point on the *segments* of the other lap, not with the closest of its
+    # samples: the samples are metres apart, so on a steep ramp the nearest
+    # sample can be metres up the slope and averaging its height floats the road
+    # above the car driving under it.
     def foot_on(point, path):
         best = None
         best_distance = math.inf
@@ -321,38 +330,52 @@ def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, mode
                 best = (x, a[1] + (b[1] - a[1]) * part, z)
         return best, best_distance
 
+    # Each point carries the height of both edges, not just the middle: the
+    # branch is banked, and a flat ribbon cannot touch both driven lines.
     centre = []
-    distances = []
     if left is not None and right is not None:
-        for point in right:
+        for index, point in enumerate(right):
             other, distance = foot_on(point, left)
+            before = right[max(0, index - 1)]
+            after = right[min(len(right) - 1, index + 1)]
+            tx = after[0] - before[0]
+            tz = after[2] - before[2]
+            # Positive means the other run lies on the +normal side.
+            side = (other[0] - point[0]) * -tz + (other[2] - point[2]) * tx
+            if side >= 0:
+                plus, minus = other, point
+            else:
+                plus, minus = point, other
             centre.append(
                 (
                     (point[0] + other[0]) / 2,
-                    (point[1] + other[1]) / 2,
+                    (plus[1] + minus[1]) / 2,
                     (point[2] + other[2]) / 2,
                     point[3],
+                    max(4.5, distance / 2 + 1.5),
+                    plus[1] - minus[1],
                 )
             )
-            distances.append(distance)
     else:
         for point in right:
-            centre.append(point)
-            distances.append(0.0)
+            centre.append((point[0], point[1], point[2], point[3], 10.0, 0.0))
 
     # Smooth the centre so nearest-point matching cannot zigzag it, but only
     # lightly in height: on a ramp a wide average lifts the road off the surface
-    # the wheels actually drove on.
+    # the wheels actually drove on. The bank follows the same rule.
     smoothed = []
     for index in range(len(centre)):
         wide = centre[max(0, index - 3) : index + 4]
         narrow = centre[max(0, index - 1) : index + 2]
+        banks = [point[5] for point in narrow]
         smoothed.append(
             (
                 sum(p[0] for p in wide) / len(wide),
                 sum(p[1] for p in narrow) / len(narrow),
                 sum(p[2] for p in wide) / len(wide),
                 centre[index][3],
+                max(point[4] for point in narrow),
+                sum(banks) / len(banks),
             )
         )
 
@@ -366,21 +389,82 @@ def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, mode
         points.append(smoothed[-1])
     points = blend_into_road(points, centreline)
 
-    # Width per tile the ribbon is drawn through: the median separation there.
+    # Then put the surface on the lines that were actually driven: for every
+    # point take the driven heights on each side of the centreline, so the
+    # ribbon is banked through the real lines rather than through an average
+    # that can hover a metre above one of them. Every clean branch lap of every
+    # race contributes, which is what makes the two edges trustworthy.
+    drive = [
+        (point[0], point[1], point[2])
+        for pair in pairs
+        for line in pair
+        if line
+        for point in line
+    ]
+    for index, point in enumerate(points):
+        x, y, z, key, half, bank = point
+        before = points[max(0, index - 1)]
+        after = points[min(len(points) - 1, index + 1)]
+        tx = after[0] - before[0]
+        tz = after[2] - before[2]
+        length = math.hypot(tx, tz) or 1
+        nx, nz = -tz / length, tx / length
+        left = []
+        right = []
+        reach = half + 6.0
+        for sx, sy, sz in drive:
+            if (sx - x) ** 2 + (sz - z) ** 2 > reach * reach:
+                continue
+            along = ((sx - x) * tx + (sz - z) * tz) / length
+            if abs(along) > 5.0:
+                # Far enough along the ribbon that the ramp has moved; its
+                # height there is not this cross-section's height.
+                continue
+            offset = (sx - x) * nx + (sz - z) * nz
+            if abs(offset) > reach:
+                continue
+            (left if offset > 0 else right).append(sy)
+        if len(left) < 3 or len(right) < 3:
+            continue
+        left_y = statistics.median(left)
+        right_y = statistics.median(right)
+        points[index] = (x, (left_y + right_y) / 2, z, key, half, left_y - right_y)
+
+    # Stop where the branch comes back onto the main road. Everything after
+    # that is the main ribbon's surface; drawing the branch over it duplicates
+    # the mesh and z-fights.
+    # Every driven branch point has to be inside the ribbon: take, for each
+    # point, the furthest driven point that is nearest to it, so no clean lap
+    # can run outside the road the viewer draws.
+    for index, point in enumerate(points):
+        x, y, z, key, half, bank = point
+        cover = 0.0
+        for sx, sy, sz in drive:
+            nearest = min(
+                range(len(points)),
+                key=lambda other: (points[other][0] - sx) ** 2 + (points[other][2] - sz) ** 2,
+            )
+            if nearest == index:
+                cover = max(cover, math.hypot(sx - x, sz - z))
+        points[index] = (x, y, z, key, max(half, min(45.0, cover + 2.0)), bank)
+
+    # The per-tile width is the width of the ribbon that is drawn, so the
+    # coverage test and the mesh agree.
     by_place: dict[tuple[int, int], list[float]] = collections.defaultdict(list)
-    for point, distance in zip(centre, distances):
-        by_place[point[3]].append(distance)
+    for point in points:
+        by_place[point[3]].append(point[4] * 2)
 
     length = sum(math.hypot(b[0] - a[0], b[2] - a[2]) for a, b in zip(points, points[1:]))
     ys = [p[1] for p in points]
     lines = [
-        "// The route-change branch, rebuilt from the clean left and right runs of",
-        "// match 93. The switch drops a tower to the right of the old road: the route",
-        "// runs its top as a straight, crosses it on jumps over the buildings beside",
-        "// the old road and over its bend, then rejoins after a U-bend and a left turn.",
-        "// The two reference lines are 15-30 m apart; this is the centreline between",
-        "// them, and the width is that separation. The jumps are why the elevation",
-        "// swings and why a bad landing respawns a car (tiles 32-38 are respots).",
+        "// The route-change branch, rebuilt from every clean left and right run in",
+        "// the recorded matches. The switch drops a tower to the right of the old",
+        "// road: the route runs its top as a straight, crosses it on jumps over the",
+        "// buildings beside the old road and over its bend, then rejoins after a",
+        "// U-bend and a left turn. Each point carries the height of both edges, so",
+        "// the ribbon can follow the bank instead of floating over one driven line.",
+        "// The jumps are why the elevation swings and why a bad landing respawns a",
+        "// car (tiles 32-38 are respots).",
         "//",
         "// Generated by scripts/derive_tiles.py; do not edit by hand.",
         "export interface BranchPoint {",
@@ -389,12 +473,19 @@ def write_branch(cars, resolved, path: Path, widths_path: Path, centreline, mode
         "    z: number;",
         "    place: number;",
         "    extra: number;",
+        "    /** Half width of the ribbon at this point, in metres. */",
+        "    half: number;",
+        "    /** Height difference between the two edges: +normal edge minus -normal. */",
+        "    bank: number;",
         "}",
         "",
         "export const branchPath: BranchPoint[] = [",
     ]
-    for x, y, z, key in points:
-        lines.append(f"    {{ x: {x:.1f}, y: {y:.1f}, z: {z:.1f}, place: {key[0]}, extra: {key[1]} }},")
+    for x, y, z, key, half, bank in points:
+        lines.append(
+            f"    {{ x: {x:.1f}, y: {y:.1f}, z: {z:.1f}, place: {key[0]}, extra: {key[1]}, "
+            f"half: {half:.1f}, bank: {bank:.1f} }},"
+        )
     lines += ["];", ""]
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"{len(points)} branch points, {length:.0f} m, y {min(ys):.1f}..{max(ys):.1f} -> {path}")
@@ -429,9 +520,7 @@ def main() -> None:
     model = read_model(MODEL)
     resolved = derive(model, segments)
     write_extras(model, resolved, EXTRAS)
-    for cars in races:
-        if write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(MODEL), model):
-            break
+    write_branch(races, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(MODEL), model)
 
 
 if __name__ == "__main__":

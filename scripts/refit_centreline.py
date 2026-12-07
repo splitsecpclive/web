@@ -24,11 +24,13 @@ MODEL = Path("resources/js/lib/tracks/downtown.ts")
 # passes close to itself at the hairpin, and the route-change branch crosses it,
 # so a generous radius counts another road's cars as this road's width.
 REACH = 20.0
+# A car that has just respawned is placed at a checkpoint, not driving a line;
+# its positions for a moment afterwards must not reach the survey.
+CRASH_GRACE_MS = 3_000
 
 
 def main() -> None:
     apply = "--apply" in sys.argv
-    heights_only = "--heights" in sys.argv
     paths = [Path(a) for a in sys.argv[1:] if not a.startswith("--")]
     model = d.read_model(MODEL)
     text = MODEL.read_text(encoding="utf-8")
@@ -47,17 +49,39 @@ def main() -> None:
         )
     }
 
-    samples: list[tuple[float, float]] = []
+    samples: list[tuple[float, float, float]] = []
+    skipped = 0
     for path in paths:
         race = d.read_race(path)
         resolved = d.derive(model, d.segments_of(race))
         for frames in race.values():
+            frames.sort()
+            previous = None
+            quiet_until = -1
             for t, key, x, y, z in frames:
-                if key not in resolved or key in extras:
+                if key not in resolved:
+                    previous = None
                     continue
                 tx, ty, tz = resolved[key]
-                samples.append((x + tx, z + tz))
-    print(f"{len(samples)} normal-road car positions from {len(paths)} races")
+                world = (x + tx, y + ty, z + tz)
+                if previous is not None:
+                    # A jump between two updates is a respawn. Whatever happens
+                    # in the seconds after it is not a driven line, so it must
+                    # not widen the road. The threshold scales with the gap:
+                    # a car covers more ground when updates are sparse.
+                    gap = t - previous[0]
+                    if 0 < gap <= 5_000 and math.hypot(
+                        world[0] - previous[1][0], world[2] - previous[1][2]
+                    ) > d.MAX_JUMP * gap / 250.0:
+                        quiet_until = t + CRASH_GRACE_MS
+                previous = (t, world)
+                if t < quiet_until:
+                    skipped += 1
+                    continue
+                if key in extras:
+                    continue
+                samples.append((world[0], world[2], world[1]))
+    print(f"{len(samples)} normal-road car positions from {len(paths)} races ({skipped} after respawns)")
 
     count = len(points)
 
@@ -84,14 +108,15 @@ def main() -> None:
     # road passes close to itself at the hairpin and the route-change branch
     # crosses it, so a radius around a point counts another road's cars and the
     # width balloons into a plate that covers both.
-    buckets: list[list[tuple[float, float]]] = [[] for _ in range(count)]
-    for sx, sz in samples:
+    buckets: list[list[tuple[float, float, float]]] = [[] for _ in range(count)]
+    for sx, sz, sy in samples:
         index, distance = nearest_segment(sx, sz)
         if distance <= REACH:
-            buckets[index].append((sx, sz))
+            buckets[index].append((sx, sz, sy))
 
     shifts: list[tuple[float, float] | None] = []
     widths: list[float | None] = []
+    heights: list[float | None] = []
     for index, (px, py, pz, width) in enumerate(points):
         nxt = points[(index + 1) % count]
         prev = points[index - 1]
@@ -99,25 +124,50 @@ def main() -> None:
         length = math.hypot(dx, dz) or 1
         nx, nz = -dz / length, dx / length
         offsets = []
+        heights_in = []
         for step in (-1, 0, 1):
-            for sx, sz in buckets[(index + step) % count]:
-                offsets.append((sx - px) * nx + (sz - pz) * nz)
-        offsets = [value for value in offsets if abs(value) <= REACH]
+            for sx, sz, sy in buckets[(index + step) % count]:
+                # Only the cross-section at this point: a sample further along
+                # the road is on a different part of the bend, and adding its
+                # offset makes a curve look metres wider than it is.
+                if abs((sx - px) * (dx / length) + (sz - pz) * (dz / length)) > 10.0:
+                    continue
+                across = (sx - px) * nx + (sz - pz) * nz
+                if abs(across) <= REACH:
+                    offsets.append(across)
+                    heights_in.append(sy)
         # Each lap passes a point a handful of times, so the threshold has to be
         # low or whole sections (the jump area) never get measured at all.
         if len(offsets) < 4:
             shifts.append(None)
             widths.append(None)
+            heights.append(None)
             continue
         offsets.sort()
-        # The road has to cover every line that was actually driven: take the
-        # extremes and put the centre at their midpoint, not at the mean, which
-        # follows where most cars drove and sits off-centre when an edge is
-        # only reached once.
+        # The road has to cover every line that was actually driven on this
+        # road: take the extremes and put the centre at their midpoint, not at
+        # the mean, which follows where most cars drove.
         low = offsets[0]
         high = offsets[-1]
         shifts.append(((low + high) / 2 * nx, (low + high) / 2 * nz))
         widths.append(high - low)
+        # The road is the surface the cars drove on, so its height comes from
+        # them, not from the tile origin: inside one tile a ramp can fall several
+        # metres, and a flat ribbon at the tile's height hangs above the car.
+        # Cars on a road underneath (a bridge) form a separate cluster and are
+        # not mistaken for this road's surface.
+        values = sorted(heights_in)
+        if len(values) < 4:
+            heights.append(None)
+            continue
+        clusters = [[values[0]]]
+        for value in values[1:]:
+            if value - clusters[-1][-1] > 5.0:
+                clusters.append([value])
+            else:
+                clusters[-1].append(value)
+        best = min(clusters, key=lambda cluster: abs(statistics.median(cluster) - py))
+        heights.append(statistics.median(best))
 
     # Smooth the corrections so one odd point cannot kink the road.
     def smooth(values, window=3):
@@ -137,7 +187,10 @@ def main() -> None:
     shift_z = smooth([s[1] if s else None for s in shifts])
     # Widths are the noisiest part of a survey; one point's spread is not the
     # road's width, and a 13 m step between neighbours draws a plate.
-    smoothed_width = smooth(widths, window=5)
+    smoothed_width = smooth(widths, window=3)
+    # The height is a real ramp, not noise: smooth it barely, or the road lifts
+    # off the slope the cars drove.
+    smoothed_height = smooth(heights, window=1)
 
     moved = 0
     for index, (px, py, pz, width) in enumerate(points):
@@ -147,27 +200,18 @@ def main() -> None:
         points[index][0] = px + (sx if apply else 0.0)
         points[index][2] = pz + (sz if apply else 0.0)
         if apply and smoothed_width[index] is not None:
-            points[index][3] = max(8.0, min(40.0, smoothed_width[index]))
+            points[index][3] = max(8.0, min(28.0, smoothed_width[index]))
+        if apply and smoothed_height[index] is not None:
+            points[index][1] = smoothed_height[index]
 
-    # Height is deliberately left alone: the cars are placed with each tile's
-    # ty, so the centreline must keep the same chain or they float above it.
     print(f"{moved} of {count} points would move; "
           f"median shift {statistics.median([math.hypot(s[0], s[1]) for s in shifts if s]):.1f} m")
-    if not apply and not heights_only:
+    if not apply:
         for index in range(0, count, 24):
             shift = shifts[index]
             if shift:
                 print(f"  {index:3d}: shift ({shift[0]:5.1f}, {shift[1]:5.1f}) width {widths[index]:.1f}")
         return
-    if heights_only:
-        # Only the height. Note: the centreline's height must stay the tile
-        # chain's, or the cars (placed with the tile's ty) float above the road.
-        heights = [p[1] for p in points]
-        for index in range(count):
-            window = [heights[(index + step) % count] for step in range(-4, 5)]
-            points[index][1] = sum(window) / len(window)
-        print("smoothed the centreline height")
-
 
     lines = []
     for x, y, z, width in points:
