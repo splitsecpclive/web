@@ -257,7 +257,45 @@ def _nearest(point, others):
     return best, best_distance
 
 
-def write_branch(cars, resolved, path: Path, widths_path: Path):
+def read_centreline(path: Path) -> list[tuple[float, float]]:
+    body = re.search(
+        r"centerline:\s*\[(.*?)\n\s*\]", path.read_text(encoding="utf-8"), re.S
+    ).group(1)
+    return [
+        (float(a), float(c))
+        for a, c in re.findall(r"\{\s*x: (-?[\d.]+),\s*y: -?[\d.]+,?\s*z: (-?[\d.]+)", body)
+    ]
+
+
+def blend_into_road(points, road, head=8, tail=18):
+    """Pull the ribbon's ends onto the road centreline.
+
+    The branch's reference lines are lane positions, so at the leave and the
+    rejoin the centreline sits about a lane away from the road it joins. The
+    ribbon should meet the road, not run beside it; only the drawing is moved.
+    """
+    if not road or len(points) < head + tail:
+        return points
+
+    def nearest(x, z):
+        return min(road, key=lambda other: (other[0] - x) ** 2 + (other[1] - z) ** 2)
+
+    out = [list(point) for point in points]
+    for index in range(head):
+        weight = (head - index) / head
+        x, y, z, key = out[index]
+        rx, rz = nearest(x, z)
+        out[index] = [x * (1 - weight) + rx * weight, y, z * (1 - weight) + rz * weight, key]
+    for step in range(tail):
+        index = -1 - step
+        weight = (step + 1) / tail
+        x, y, z, key = out[index]
+        rx, rz = nearest(x, z)
+        out[index] = [x * (1 - weight) + rx * weight, y, z * (1 - weight) + rz * weight, key]
+    return [tuple(point) for point in out]
+
+
+def write_branch(cars, resolved, path: Path, widths_path: Path, centreline):
     left, right = clean_branch_passes(cars, resolved)
     if right is None:
         print("no clean branch pass; branch.ts left alone")
@@ -295,6 +333,7 @@ def write_branch(cars, resolved, path: Path, widths_path: Path):
             previous = point
     if points[-1] != smoothed[-1]:
         points.append(smoothed[-1])
+    points = blend_into_road(points, centreline)
 
     # Width per tile the ribbon is drawn through: the median separation there.
     by_place: dict[tuple[int, int], list[float]] = collections.defaultdict(list)
@@ -352,7 +391,7 @@ def main() -> None:
     segments = segments_of(cars)
     resolved = derive(model, segments)
     write_extras(model, resolved, EXTRAS)
-    write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS)
+    write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(model_path))
 
 
 if __name__ == "__main__":
