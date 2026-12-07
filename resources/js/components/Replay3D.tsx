@@ -712,6 +712,8 @@ export default function Replay3D({
     const [speedLabel, setSpeedLabel] = useState('1.00x');
     const [locked, setLocked] = useState(false);
     const [hint, setHint] = useState(false);
+    const [speedNotice, setSpeedNotice] = useState(false);
+    const speedNoticeTimer = useRef<number | null>(null);
     const showTilesRef = useRef(showTiles);
     showTilesRef.current = showTiles;
     const world = useMemo(() => {
@@ -946,7 +948,12 @@ export default function Replay3D({
 
         const onPointerDown = (event: PointerEvent) => {
             if (event.button !== 0) return;
-            if (cameraMode === 'free' && document.pointerLockElement !== renderer.domElement) {
+            if (document.pointerLockElement === renderer.domElement) {
+                // A second click hands the mouse back.
+                document.exitPointerLock();
+                return;
+            }
+            if (cameraMode === 'free') {
                 // Take the pointer: the camera then follows the mouse without a
                 // button held, and the wheel changes the move speed.
                 renderer.domElement.requestPointerLock()?.catch?.(() => {});
@@ -1025,6 +1032,9 @@ export default function Replay3D({
             }
             speedRef.current = Math.max(0.01, Math.min(10, speedRef.current * Math.exp(-event.deltaY * 0.0015)));
             setSpeedLabel(`${speedRef.current.toFixed(2)}x`);
+            setSpeedNotice(true);
+            if (speedNoticeTimer.current !== null) window.clearTimeout(speedNoticeTimer.current);
+            speedNoticeTimer.current = window.setTimeout(() => setSpeedNotice(false), 900);
         };
 
         const onLockChange = () => {
@@ -1357,6 +1367,7 @@ export default function Replay3D({
 
         return () => {
             cancelAnimationFrame(state.raf);
+            if (speedNoticeTimer.current !== null) window.clearTimeout(speedNoticeTimer.current);
             observer.disconnect();
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -1546,6 +1557,33 @@ export default function Replay3D({
     return (
         <div style={{ position: 'relative', width: '100%', height: 560, borderRadius: 6, overflow: 'hidden' }}>
             <div ref={mount} style={{ width: '100%', height: '100%', background: '#090b0e' }} />
+            {speedNotice && locked && (
+                <div
+                    style={{
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        pointerEvents: 'none',
+                    }}
+                >
+                    <div
+                        style={{
+                            padding: '10px 20px',
+                            borderRadius: 6,
+                            background: 'rgba(9, 11, 14, 0.85)',
+                            border: '1px solid rgba(120, 170, 220, 0.55)',
+                            color: '#e8f1fb',
+                            fontSize: 30,
+                            fontWeight: 700,
+                            fontVariantNumeric: 'tabular-nums',
+                        }}
+                    >
+                        {speedLabel}
+                    </div>
+                </div>
+            )}
             {!locked && hint && (
                 <div
                     style={{
