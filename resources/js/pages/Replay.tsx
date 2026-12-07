@@ -156,6 +156,7 @@ export default function Replay({ replay }: { replay: Replay }) {
     const [playing, setPlaying] = useState(false);
     const [cameraMode, setCameraMode] = useState<CameraMode>('free');
     const [showTiles, setShowTiles] = useState(false);
+    const [resetToken, setResetToken] = useState(0);
     const [followKey, setFollowKey] = useState('');
 
     useEffect(() => {
@@ -326,6 +327,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                             segments={segmentRanges}
                             wrecks={wrecks}
                             showTiles={showTiles}
+                            resetToken={resetToken}
                         />
                         <div className="d-flex align-items-center gap-2 mt-3">
                             <Button
@@ -396,6 +398,15 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     Tile boundaries
                                 </Label>
                             </div>
+                            <Button
+                                color="secondary"
+                                size="sm"
+                                outline
+                                type="button"
+                                onClick={() => setResetToken((value) => value + 1)}
+                            >
+                                Reset view
+                            </Button>
                             {cameraMode === 'follow' && (
                                 <div>
                                     <Label for="follow-player" className="small text-secondary mb-1">

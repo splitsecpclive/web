@@ -693,6 +693,7 @@ export default function Replay3D({
     segments,
     wrecks = [],
     showTiles = false,
+    resetToken = 0,
 }: {
     track: TrackModel;
     cars: Replay3DCar[];
@@ -702,11 +703,15 @@ export default function Replay3D({
     segments: { start: number; end: number }[];
     wrecks?: { car: number; start: number; end: number }[];
     showTiles?: boolean;
+    /** Bumped by the page's reset button. */
+    resetToken?: number;
 }) {
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
     const speedRef = useRef(1);
     const [speedLabel, setSpeedLabel] = useState('1.00x');
+    const [locked, setLocked] = useState(false);
+    const [hint, setHint] = useState(false);
     const showTilesRef = useRef(showTiles);
     showTilesRef.current = showTiles;
     const world = useMemo(() => {
@@ -810,6 +815,10 @@ export default function Replay3D({
         current.quads.visible = showTiles;
         if (!showTiles) current.highlight.visible = false;
     }, [showTiles]);
+
+    useEffect(() => {
+        if (resetToken > 0) view.current?.reset();
+    }, [resetToken]);
 
     useEffect(() => {
         const element = mount.current;
@@ -937,6 +946,12 @@ export default function Replay3D({
 
         const onPointerDown = (event: PointerEvent) => {
             if (event.button !== 0) return;
+            if (cameraMode === 'free' && document.pointerLockElement !== renderer.domElement) {
+                // Take the pointer: the camera then follows the mouse without a
+                // button held, and the wheel changes the move speed.
+                renderer.domElement.requestPointerLock()?.catch?.(() => {});
+                return;
+            }
             event.preventDefault();
             dragging = true;
             lastX = event.clientX;
@@ -946,9 +961,10 @@ export default function Replay3D({
         };
 
         const onPointerMove = (event: PointerEvent) => {
-            if (!dragging) return;
-            const dx = event.clientX - lastX;
-            const dy = event.clientY - lastY;
+            const locked = document.pointerLockElement === renderer.domElement;
+            if (!dragging && !locked) return;
+            const dx = locked ? event.movementX : event.clientX - lastX;
+            const dy = locked ? event.movementY : event.clientY - lastY;
             lastX = event.clientX;
             lastY = event.clientY;
             if (cameraMode === 'follow') {
@@ -1001,11 +1017,23 @@ export default function Replay3D({
                 if (lastFollowFrames) follow(lastFollowFrames, lastFollowTime, true);
                 return;
             }
-            if (!dragging) return;
             event.preventDefault();
+            if (document.pointerLockElement !== renderer.domElement) {
+                // Scrolling before the pointer is taken says how to take it.
+                setHint(true);
+                return;
+            }
             speedRef.current = Math.max(0.01, Math.min(10, speedRef.current * Math.exp(-event.deltaY * 0.0015)));
             setSpeedLabel(`${speedRef.current.toFixed(2)}x`);
         };
+
+        const onLockChange = () => {
+            const locked = document.pointerLockElement === renderer.domElement;
+            dragging = false;
+            setLocked(locked);
+            if (locked) setHint(false);
+        };
+        document.addEventListener('pointerlockchange', onLockChange);
 
         renderer.domElement.addEventListener('pointerdown', onPointerDown);
         renderer.domElement.addEventListener('pointermove', onPointerMove);
@@ -1191,7 +1219,7 @@ export default function Replay3D({
         const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
         const hitPoint = new THREE.Vector3();
         const onHover = (event: PointerEvent) => {
-            if (!cells.visible) {
+            if (!cells.visible || document.pointerLockElement === renderer.domElement) {
                 tooltip.style.display = 'none';
                 highlight.visible = false;
                 return;
@@ -1326,6 +1354,7 @@ export default function Replay3D({
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
             renderer.domElement.removeEventListener('pointermove', onHover);
+            document.removeEventListener('pointerlockchange', onLockChange);
             tooltip.remove();
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
             renderer.domElement.removeEventListener('pointercancel', onPointerUp);
@@ -1509,6 +1538,25 @@ export default function Replay3D({
     return (
         <div style={{ position: 'relative', width: '100%', height: 560, borderRadius: 6, overflow: 'hidden' }}>
             <div ref={mount} style={{ width: '100%', height: '100%', background: '#090b0e' }} />
+            {!locked && hint && (
+                <div
+                    style={{
+                        position: 'absolute',
+                        left: '50%',
+                        bottom: 48,
+                        transform: 'translateX(-50%)',
+                        padding: '6px 10px',
+                        borderRadius: 4,
+                        background: 'rgba(9, 11, 14, 0.85)',
+                        color: '#dee2e6',
+                        fontSize: 12,
+                        whiteSpace: 'nowrap',
+                        pointerEvents: 'none',
+                    }}
+                >
+                    Click to move the camera · Esc to stop
+                </div>
+            )}
             <div
                 style={{
                     position: 'absolute',
@@ -1573,26 +1621,10 @@ export default function Replay3D({
             >
                 {mode === 'follow'
                     ? `Following ${cars.find((car) => car.key === followKey)?.name ?? 'player'} · Drag to orbit · Scroll to zoom`
-                    : `Drag to look · WASD move · Q/E down/up · Shift faster · Scroll while dragging: ${speedLabel}`}
+                    : locked
+                      ? `Mouse looks · WASD move · Q/E down/up · Shift faster · Scroll: ${speedLabel}`
+                      : `Click to capture the mouse · WASD move · Q/E down/up · Scroll: ${speedLabel}`}
             </div>
-            <button
-                type="button"
-                onClick={() => view.current?.reset()}
-                style={{
-                    position: 'absolute',
-                    right: 12,
-                    bottom: 12,
-                    padding: '5px 10px',
-                    borderRadius: 4,
-                    border: '1px solid #2a313b',
-                    background: 'rgba(9, 11, 14, 0.82)',
-                    color: '#adb5bd',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                }}
-            >
-                Reset view
-            </button>
         </div>
     );
 }
