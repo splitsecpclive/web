@@ -60,6 +60,8 @@ interface SceneView {
     /** The road a route change opened, once the cars have used it. */
     branch: THREE.Object3D | null;
     branchStart: number;
+    /** The per-tile number labels, toggled from the page. */
+    tiles: THREE.Group;
     raf: number;
     setMode: (mode: CameraMode) => void;
     follow: (frames: WorldFrame[] | null, time: number) => void;
@@ -657,6 +659,34 @@ function ribbonGeometry(track: TrackModel): THREE.BufferGeometry {
     return geometry;
 }
 
+/** A small text sprite for the tile layer: table index and tile key. */
+function tileSprite(index: number, key: string): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 160;
+    canvas.height = 84;
+    const context = canvas.getContext('2d');
+    if (context) {
+        context.fillStyle = 'rgba(8, 14, 22, 0.78)';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.strokeStyle = 'rgba(120, 170, 220, 0.7)';
+        context.lineWidth = 3;
+        context.strokeRect(1.5, 1.5, canvas.width - 3, canvas.height - 3);
+        context.textAlign = 'center';
+        context.fillStyle = '#dbeafe';
+        context.font = 'bold 40px sans-serif';
+        context.fillText(String(index), 80, 42);
+        context.fillStyle = '#93b4d4';
+        context.font = '26px sans-serif';
+        context.fillText(key, 80, 72);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }));
+    sprite.scale.set(30, 15, 1);
+    sprite.renderOrder = 10;
+    return sprite;
+}
+
 function trailGeometry(frames: WorldFrame[]): {
     geometry: THREE.BufferGeometry;
     samples: number;
@@ -688,6 +718,7 @@ export default function Replay3D({
     followKey,
     segments,
     wrecks = [],
+    showTiles = false,
 }: {
     track: TrackModel;
     cars: Replay3DCar[];
@@ -696,11 +727,15 @@ export default function Replay3D({
     followKey: string;
     segments: { start: number; end: number }[];
     wrecks?: { car: number; start: number; end: number }[];
+    showTiles?: boolean;
 }) {
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
     const speedRef = useRef(1);
     const [speedLabel, setSpeedLabel] = useState('1.00x');
+    // The scene is built once per track, so it reads the toggle through a ref.
+    const showTilesRef = useRef(showTiles);
+    showTilesRef.current = showTiles;
     const world = useMemo(() => {
         const centre = centrelineOf(track);
         return cars.map((car, index) => {
@@ -794,6 +829,11 @@ export default function Replay3D({
             };
         });
     }, [world, track, time]);
+
+    useEffect(() => {
+        const current = view.current;
+        if (current) current.tiles.visible = showTiles;
+    }, [showTiles]);
 
     useEffect(() => {
         const element = mount.current;
@@ -1045,6 +1085,15 @@ export default function Replay3D({
         grid.position.set(cx, -0.2, cz);
         scene.add(grid);
 
+        const tileLayer = new THREE.Group();
+        track.tiles.forEach((tile, index) => {
+            const sprite = tileSprite(index, `${tile.place}:${tile.extra}`);
+            sprite.position.set(tile.tx, 2.5, -tile.tz);
+            tileLayer.add(sprite);
+        });
+        tileLayer.visible = showTilesRef.current;
+        scene.add(tileLayer);
+
         const resize = () => {
             const width = element.clientWidth;
             const height = element.clientHeight;
@@ -1067,6 +1116,7 @@ export default function Replay3D({
             reset,
             branch: null,
             branchStart: 0,
+            tiles: tileLayer,
         };
         if (branch) {
             const mesh = new THREE.Mesh(
@@ -1118,6 +1168,17 @@ export default function Replay3D({
                 yaw,
                 pitch,
             };
+            if (tileLayer.visible) {
+                // Labels keep a readable size on screen and fade out with
+                // distance, so a zoomed-out view is not a wall of numbers.
+                for (const child of tileLayer.children) {
+                    const sprite = child as THREE.Sprite;
+                    const distance = camera.position.distanceTo(sprite.position);
+                    const size = Math.min(60, Math.max(0.9, distance * 0.05));
+                    sprite.scale.set(size, size * 0.5, 1);
+                    sprite.visible = distance < 400;
+                }
+            }
             renderer.render(scene, camera);
             state.raf = requestAnimationFrame(animate);
         };

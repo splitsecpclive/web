@@ -154,6 +154,7 @@ export default function Replay({ replay }: { replay: Replay }) {
     const [time, setTime] = useState(timelineStart);
     const [playing, setPlaying] = useState(false);
     const [cameraMode, setCameraMode] = useState<CameraMode>('free');
+    const [showTiles, setShowTiles] = useState(false);
     const [followKey, setFollowKey] = useState('');
 
     useEffect(() => {
@@ -323,6 +324,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                             followKey={followKey}
                             segments={segmentRanges}
                             wrecks={wrecks}
+                            showTiles={showTiles}
                         />
                         <div className="d-flex align-items-center gap-2 mt-3">
                             <Button
@@ -380,6 +382,18 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     <option value="free">Free camera</option>
                                     <option value="follow">Follow car</option>
                                 </Input>
+                            </div>
+                            <div className="form-check ms-2">
+                                <Input
+                                    id="show-tiles"
+                                    type="checkbox"
+                                    className="form-check-input"
+                                    checked={showTiles}
+                                    onChange={(event) => setShowTiles(event.target.checked)}
+                                />
+                                <Label for="show-tiles" className="form-check-label small text-secondary">
+                                    Tile numbers
+                                </Label>
                             </div>
                             {cameraMode === 'follow' && (
                                 <div>
