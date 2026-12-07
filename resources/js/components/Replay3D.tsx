@@ -58,6 +58,8 @@ interface SceneView {
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     cars: CarView[];
+    /** The surveyed road, for switching its height ramp on and off. */
+    ribbon: THREE.Mesh;
     /** The road a route change opened, once the cars have used it. */
     branch: THREE.Object3D | null;
     /** The surveyed road the route change closes, drawn dark on the same switch. */
@@ -583,10 +585,12 @@ function numberAt(values: number[], frames: WorldFrame[], time: number): number 
 }
 
 /** A ribbon along the reconstructed branch, with the measured width. */
-function branchGeometry(): THREE.BufferGeometry {
+function branchGeometry(low: number, high: number): THREE.BufferGeometry {
     const frames = branchPath;
     const positions: number[] = [];
     const indices: number[] = [];
+    const baseColours: number[] = [];
+    const heightColours: number[] = [];
     for (let index = 0; index < frames.length; index += 1) {
         const previous = frames[Math.max(0, index - 1)];
         const next = frames[Math.min(frames.length - 1, index + 1)];
@@ -600,6 +604,11 @@ function branchGeometry(): THREE.BufferGeometry {
         const half = roadHalfWidth(width);
         positions.push(-(frames[index].x + nx * half), frames[index].y, -(frames[index].z + nz * half));
         positions.push(-(frames[index].x - nx * half), frames[index].y, -(frames[index].z - nz * half));
+        const height = heightRamp(frames[index].y, low, high);
+        for (let edge = 0; edge < 2; edge += 1) {
+            baseColours.push(0.21, 0.25, 0.30);
+            heightColours.push(...height);
+        }
     }
     for (let index = 0; index + 1 < frames.length; index += 1) {
         const a = index * 2;
@@ -607,6 +616,9 @@ function branchGeometry(): THREE.BufferGeometry {
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
+    geometry.userData.baseColours = baseColours;
+    geometry.userData.heightColours = heightColours;
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
@@ -677,11 +689,33 @@ function supersededGeometry(track: TrackModel): THREE.BufferGeometry | null {
     return geometry;
 }
 
-function ribbonGeometry(track: TrackModel): THREE.BufferGeometry {
+/** A height-map ramp: deep blue low, red high, for reading elevation in a flat shot. */
+function heightRamp(value: number, min: number, max: number): [number, number, number] {
+    const stops: [number, number, number][] = [
+        [0.1, 0.25, 0.85],
+        [0.1, 0.75, 0.85],
+        [0.2, 0.85, 0.35],
+        [0.95, 0.85, 0.15],
+        [0.9, 0.2, 0.15],
+    ];
+    const t = Math.max(0, Math.min(1, (value - min) / Math.max(0.001, max - min)));
+    const scaled = t * (stops.length - 1);
+    const index = Math.min(stops.length - 2, Math.floor(scaled));
+    const part = scaled - index;
+    return [
+        stops[index][0] + (stops[index + 1][0] - stops[index][0]) * part,
+        stops[index][1] + (stops[index + 1][1] - stops[index][1]) * part,
+        stops[index][2] + (stops[index + 1][2] - stops[index][2]) * part,
+    ];
+}
+
+function ribbonGeometry(track: TrackModel, low: number, high: number): THREE.BufferGeometry {
     const points = track.centerline;
     const count = points.length;
     const positions: number[] = [];
     const indices: number[] = [];
+    const baseColours: number[] = [];
+    const heightColours: number[] = [];
 
     for (let index = 0; index < count; index += 1) {
         const previous = points[(index - 1 + count) % count];
@@ -696,6 +730,11 @@ function ribbonGeometry(track: TrackModel): THREE.BufferGeometry {
         const half = Math.max(MIN_ROAD_WIDTH, points[index].width * ROAD_WIDTH_SCALE) / 2 + 2;
         positions.push(-(points[index].x + nx * half), points[index].y, -(points[index].z + nz * half));
         positions.push(-(points[index].x - nx * half), points[index].y, -(points[index].z - nz * half));
+        const height = heightRamp(points[index].y, low, high);
+        for (let edge = 0; edge < 2; edge += 1) {
+            baseColours.push(0.16, 0.19, 0.23);
+            heightColours.push(...height);
+        }
     }
 
     for (let index = 0; index < count; index += 1) {
@@ -709,6 +748,9 @@ function ribbonGeometry(track: TrackModel): THREE.BufferGeometry {
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
+    geometry.userData.baseColours = baseColours;
+    geometry.userData.heightColours = heightColours;
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
@@ -746,6 +788,7 @@ export default function Replay3D({
     segments,
     wrecks = [],
     showTiles = false,
+    heightMap = false,
     resetToken = 0,
 }: {
     track: TrackModel;
@@ -756,6 +799,8 @@ export default function Replay3D({
     segments: { start: number; end: number }[];
     wrecks?: { car: number; start: number; end: number }[];
     showTiles?: boolean;
+    /** Paint the road and the cars by elevation, for reading height in a shot. */
+    heightMap?: boolean;
     /** Bumped by the page's reset button. */
     resetToken?: number;
 }) {
@@ -772,6 +817,8 @@ export default function Replay3D({
     const speedNoticeTimer = useRef<number | null>(null);
     const showTilesRef = useRef(showTiles);
     showTilesRef.current = showTiles;
+    const heightMapRef = useRef(heightMap);
+    heightMapRef.current = heightMap;
     const world = useMemo(() => {
         const centre = centrelineOf(track);
         return cars.map((car, index) => {
@@ -1140,15 +1187,25 @@ export default function Replay3D({
         sun.position.set(cx - extent, extent * 1.5, cz - extent);
         scene.add(sun);
 
+        const heightPoints = [...track.centerline.map((point) => point.y), ...branchPath.map((point) => point.y)];
+        const lowHeight = Math.min(...heightPoints);
+        const highHeight = Math.max(...heightPoints);
         const ribbon = new THREE.Mesh(
-            ribbonGeometry(track),
+            ribbonGeometry(track, lowHeight, highHeight),
             new THREE.MeshStandardMaterial({
-                color: 0x2a313b,
+                color: 0xffffff,
+                vertexColors: true,
                 roughness: 0.95,
                 metalness: 0.05,
                 side: THREE.DoubleSide,
             }),
         );
+        // Height mode is read best unlit: the vertex colours are the elevation.
+        ribbon.userData.standard = ribbon.material;
+        ribbon.userData.basic = new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            side: THREE.DoubleSide,
+        });
         scene.add(ribbon);
 
         const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x4f6b86 });
@@ -1454,6 +1511,7 @@ export default function Replay3D({
             setMode,
             follow,
             reset,
+            ribbon,
             branch: null,
             superseded: null,
             branchStart: 0,
@@ -1463,14 +1521,20 @@ export default function Replay3D({
         };
         if (branch) {
             const mesh = new THREE.Mesh(
-                branchGeometry(),
+                branchGeometry(lowHeight, highHeight),
                 new THREE.MeshStandardMaterial({
-                    color: 0x35414d,
+                    color: 0xffffff,
+                    vertexColors: true,
                     roughness: 0.95,
                     metalness: 0.05,
                     side: THREE.DoubleSide,
                 }),
             );
+            mesh.userData.standard = mesh.material;
+            mesh.userData.basic = new THREE.MeshBasicMaterial({
+                vertexColors: true,
+                side: THREE.DoubleSide,
+            });
             mesh.position.y = 0.06;
             scene.add(mesh);
             state.branch = mesh;
@@ -1526,7 +1590,8 @@ export default function Replay3D({
             }
             if (now - settledAt > 500) {
                 const signature =
-                    `${Math.round(timeRef.current)}|${camera.position.x.toFixed(1)},${camera.position.y.toFixed(1)},` +
+                    `${Math.round(timeRef.current)}|${heightMapRef.current ? 1 : 0}|` +
+                    `${camera.position.x.toFixed(1)},${camera.position.y.toFixed(1)},` +
                     `${camera.position.z.toFixed(1)},${yaw.toFixed(5)},${pitch.toFixed(5)}`;
                 if (signature !== writtenHash) {
                     writtenHash = signature;
@@ -1534,7 +1599,8 @@ export default function Replay3D({
                         `#t=${Math.round(timeRef.current)}` +
                         `&camera=${camera.position.x.toFixed(1)},${camera.position.y.toFixed(1)},` +
                         `${camera.position.z.toFixed(1)},${((yaw * 180) / Math.PI).toFixed(0)},` +
-                        `${((pitch * 180) / Math.PI).toFixed(0)}`;
+                        `${((pitch * 180) / Math.PI).toFixed(0)}` +
+                        (heightMapRef.current ? '&height=1' : '');
                     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
                 }
             }
@@ -1663,8 +1729,41 @@ export default function Replay3D({
     }, [mode]);
 
     useEffect(() => {
+        const ribbon = view.current?.ribbon;
+        if (!ribbon) return;
+        const geometry = ribbon.geometry;
+        const base = geometry.userData.baseColours as number[] | undefined;
+        const height = geometry.userData.heightColours as number[] | undefined;
+        const colours = heightMap ? height : base;
+        if (colours) {
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+        }
+        ribbon.material = (heightMap ? ribbon.userData.basic : ribbon.userData.standard) as THREE.Material;
+        const branchMesh = view.current?.branch as THREE.Mesh | undefined;
+        if (branchMesh) {
+            const branchGeometryData = branchMesh.geometry;
+            const branchBase = branchGeometryData.userData.baseColours as number[] | undefined;
+            const branchHeight = branchGeometryData.userData.heightColours as number[] | undefined;
+            const branchColours = heightMap ? branchHeight : branchBase;
+            if (branchColours) {
+                branchGeometryData.setAttribute(
+                    'color',
+                    new THREE.Float32BufferAttribute(branchColours, 3),
+                );
+            }
+            branchMesh.material = (
+                heightMap ? branchMesh.userData.basic : branchMesh.userData.standard
+            ) as THREE.Material;
+        }
+    }, [heightMap]);
+
+    useEffect(() => {
         const state = view.current;
         if (!state) return;
+        const heightPoints = [...track.centerline.map((point) => point.y), ...branchPath.map((point) => point.y)];
+        const low = Math.min(...heightPoints);
+        const high = Math.max(...heightPoints);
+        const baseColour = new THREE.Color();
 
         world.forEach((car, index) => {
             const viewCar = state.cars[index];
@@ -1745,6 +1844,19 @@ export default function Replay3D({
                     }
                     material.opacity = wrecked ? 0.18 : 1;
                     material.depthWrite = !wrecked;
+                    // Height mode paints the car by its elevation, the same ramp
+                    // the road uses, so a flat screenshot still shows the climb.
+                    if (heightMap) {
+                        const [r, g, b] = heightRamp(position.y, low, high);
+                        material.color.setRGB(r, g, b);
+                        material.emissive.setRGB(r, g, b);
+                    } else {
+                        baseColour.set(car.color);
+                        if (!material.color.equals(baseColour)) {
+                            material.color.copy(baseColour);
+                            material.emissive.copy(baseColour);
+                        }
+                    }
                 });
                 if (direction) {
                     // The steering byte tells the drift side: 127 is straight,

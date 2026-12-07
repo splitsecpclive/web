@@ -164,6 +164,10 @@ export default function Replay({ replay }: { replay: Replay }) {
     const [playing, setPlaying] = useState(false);
     const [cameraMode, setCameraMode] = useState<CameraMode>('free');
     const [showTiles, setShowTiles] = useState(false);
+    // Height ramp, off unless the link says otherwise; the viewer keeps it in the hash.
+    const [heightMap, setHeightMap] = useState(
+        () => new URLSearchParams(window.location.hash.replace(/^#/, '')).get('height') === '1',
+    );
     const [resetToken, setResetToken] = useState(0);
     const [followKey, setFollowKey] = useState('');
 
@@ -339,6 +343,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                             segments={segmentRanges}
                             wrecks={wrecks}
                             showTiles={showTiles}
+                            heightMap={heightMap}
                             resetToken={resetToken}
                         />
                         <div className="d-flex align-items-center gap-2 mt-3">
@@ -408,6 +413,18 @@ export default function Replay({ replay }: { replay: Replay }) {
                                 />
                                 <Label for="show-tiles" className="form-check-label small text-secondary">
                                     Tile boundaries
+                                </Label>
+                            </div>
+                            <div className="form-check ms-2">
+                                <Input
+                                    id="height-map"
+                                    type="checkbox"
+                                    className="form-check-input"
+                                    checked={heightMap}
+                                    onChange={(event) => setHeightMap(event.target.checked)}
+                                />
+                                <Label for="height-map" className="form-check-label small text-secondary">
+                                    Height colours
                                 </Label>
                             </div>
                             <div>

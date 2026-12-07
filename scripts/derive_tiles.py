@@ -295,11 +295,11 @@ def blend_into_road(points, road, head=8, tail=18):
     return [tuple(point) for point in out]
 
 
-def write_branch(cars, resolved, path: Path, widths_path: Path, centreline):
+def write_branch(cars, resolved, path: Path, widths_path: Path, centreline) -> bool:
     left, right = clean_branch_passes(cars, resolved)
     if right is None:
-        print("no clean branch pass; branch.ts left alone")
-        return
+        print("no clean branch pass in this race")
+        return False
     reference = left if left else right
 
     # The centreline sits between the two lines; the width is their separation.
@@ -381,17 +381,25 @@ def write_branch(cars, resolved, path: Path, widths_path: Path, centreline):
     width_lines += ["};", ""]
     widths_path.write_text("\n".join(width_lines), encoding="utf-8", newline="\n")
     print(f"{len(by_place)} branch widths -> {widths_path}")
+    return True
 
 
 def main() -> None:
-    race = Path(sys.argv[1])
-    model_path = Path(sys.argv[2]) if len(sys.argv) > 2 else MODEL
-    model = read_model(model_path)
-    cars = read_race(race)
-    segments = segments_of(cars)
+    # Every race given shares one solve, so their tile offsets agree; chaining
+    # each race on its own would leave them a few metres apart.
+    races = [read_race(Path(path)) for path in sys.argv[1:]]
+    if not races:
+        raise SystemExit("usage: derive_tiles.py <race.csv> [more.csv ...]")
+    segments = {}
+    for index, cars in enumerate(races):
+        for sender, runs in segments_of(cars).items():
+            segments[(index, sender)] = runs
+    model = read_model(MODEL)
     resolved = derive(model, segments)
     write_extras(model, resolved, EXTRAS)
-    write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(model_path))
+    for cars in races:
+        if write_branch(cars, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(MODEL)):
+            break
 
 
 if __name__ == "__main__":
