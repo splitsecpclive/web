@@ -1,24 +1,30 @@
-"""Derive tile offsets and the route-change branch from a decoded race.
+"""Rebuild the Downtown tile table, centreline, extra tiles and the
+route-change branch from decoded races.
 
-Input is the CSV `splitsecpclive replay <file>` prints for a match, plus the
-track model the viewer ships. The math:
+Input is the CSV `splitsecpclive replay <file>` prints for each match (with
+its clock and velocity columns). Every tile is placed by one solve over all
+the races given (scripts/solve_tiles.py, which explains the math): a crossing
+from tile a to tile b measures T[b] - T[a] = p_a - p_b + v * dt.
 
-* a car reports its position relative to the tile it is in;
-* world = local + t(tile), and a car is continuous across a tile boundary, so
-  every boundary votes on the next tile's offset: t_b = t_a + end(a) - start(b);
-* the model's own tiles anchor the chain, the new ones propagate from whichever
-  neighbour is resolved, and medians over every visit reject the noise;
-* a respawn is a jump the car did not drive. Boundaries that would move the car
-  more than a few car lengths are dropped, and the chain is solved again, so a
-  fall does not drag a tile's offset with it.
+It writes:
 
-It writes `downtownExtras.ts` (tiles the model never surveyed) and `branch.ts`
-(the route-change section, in the order the cars drove it, with elevation).
+* `downtown.ts`: every tile it already lists, at its solved origin (same
+  order, tiles[0] = 53:0 pinned where it was), and a centreline through the
+  most driven lap's tiles. Run scripts/refit_centreline.py --apply afterwards:
+  it recentres that line on the driven lines and measures the width.
+* `downtownExtras.ts`: the solved tiles the table does not list.
+* `branch.ts` and `branchWidth.ts`: the route-change section, in the order
+  the cars drove it, with elevation.
 
-    python scripts/derive_tiles.py <race.csv> [model.ts]
+    python scripts/derive_tiles.py <race.csv> [more.csv ...]
+    python scripts/refit_centreline.py <the same CSVs> --apply
+    python scripts/derive_tiles.py --keep-centreline <the same CSVs>
 
-Needs a race that used the route change and, if the branch is wanted, one that
-drove it without respawning: a clean pass is what makes the branch points exact.
+The last pass leaves the refitted centreline alone and builds the branch
+against it: the branch blends its ends into that road.
+
+The branch needs a race that drove the route change without respawning: a
+clean pass is what makes its points exact.
 """
 from __future__ import annotations
 
@@ -30,7 +36,12 @@ import statistics
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import solve_tiles  # noqa: E402
+
 MAX_JUMP = 45.0  # metres between two car updates about a quarter second apart
+SAME_ROAD = 40.0  # metres between the left and right passes beyond which they are on different roads
+COVER_CARS = 3  # different cars that must reach a distance for the branch to cover it
 MODEL = Path("resources/js/lib/tracks/downtown.ts")
 EXTRAS = Path("resources/js/lib/tracks/downtownExtras.ts")
 BRANCH = Path('resources/js/lib/tracks/branch.ts')
@@ -49,27 +60,65 @@ def read_model(path: Path) -> dict[tuple[int, int], tuple[float, float, float]]:
 
 
 def read_race(path: Path):
-    cars: dict[str, list[tuple[int, tuple[int, int], float, float, float]]] = collections.defaultdict(list)
+    """Per car: (time_ms, tile, x, y, z, clock, velocity) in file order.
+
+    A car is a sender's object: a host sends its AI cars as well as its own,
+    so the sender alone mixes several cars' updates. clock and velocity are
+    None in a CSV from before those columns.
+    """
+    cars: dict[tuple[str, str], list] = collections.defaultdict(list)
     with path.open(newline="") as handle:
         for row in csv.DictReader(handle):
             key = (int(row["place"]), int(row["extra"]))
-            # 255 is the game's "no tile yet" state, not a place.
-            if key[0] == 255:
+            # Node 0xFFFF (place and extra 255) is the game's "no tile yet"
+            # state; place 255 with extra 0 is node 255, a real tile.
+            if key == (255, 255):
                 continue
-            cars[row["sender"]].append(
-                (int(row["time_ms"]), key, float(row["x"]), float(row["y"]), float(row["z"]))
+            clock = velocity = None
+            if row.get("clock") not in (None, ""):
+                clock = int(row["clock"])
+                velocity = (float(row["vx"]), float(row["vy"]), float(row["vz"]))
+            cars[(row["sender"], row.get("car", ""))].append(
+                (int(row["time_ms"]), key, float(row["x"]), float(row["y"]), float(row["z"]), clock, velocity)
             )
     return cars
+
+
+def drop_repeats(races):
+    """Each car update once across all the files given.
+
+    The same match can be recorded in several files (a partial copy, an
+    archive copy, one file per race and one for the whole match). Counting its
+    updates twice would make one crossing look like several, and one stray
+    position look like a line driven three times.
+    """
+    seen = set()
+    out = []
+    for cars in races:
+        kept = {}
+        for car, frames in cars.items():
+            unique = []
+            for frame in frames:
+                # The car's object ID, not the sender: a telemetry log names
+                # the senders differently from the replay of the same race.
+                identity = (car[1], frame[1], frame[2], frame[3], frame[4], frame[5])
+                if identity not in seen:
+                    seen.add(identity)
+                    unique.append(frame)
+            if unique:
+                kept[car] = unique
+        out.append(kept)
+    return out
 
 
 def segments_of(cars):
     """Consecutive runs of one tile, per car."""
     segments: dict[str, list[tuple[tuple[int, int], list[tuple[int, float, float, float]]]]] = {}
     for sender, frames in cars.items():
-        frames.sort()
+        frames.sort(key=lambda frame: frame[0])
         runs = []
         current = None
-        for time, key, x, y, z in frames:
+        for time, key, x, y, z, *_ in frames:
             if current is None or current[0] != key:
                 current = (key, [])
                 runs.append(current)
@@ -78,93 +127,33 @@ def segments_of(cars):
     return segments
 
 
-def derive(model, segments):
-    transitions = []
-    for sender, runs in segments.items():
-        for a, b in zip(runs, runs[1:]):
-            (key_a, points_a), (key_b, points_b) = a, b
-            if not points_a or not points_b or points_b[0][0] - points_a[-1][0] > 5000:
-                continue
-            end, start = points_a[-1], points_b[0]
-            transitions.append(
-                {
-                    "a": key_a,
-                    "b": key_b,
-                    "delta": (end[1] - start[1], end[2] - start[2], end[3] - start[3]),
-                    "used": True,
-                }
-            )
-    all_keys = {t["a"] for t in transitions} | {t["b"] for t in transitions}
-    new_keys = sorted(all_keys - set(model))
-
-    def solve(iterations=300):
-        resolved = dict(model)
-        # Seed the new tiles from whichever neighbour is already known.
-        for _ in range(50):
-            votes = collections.defaultdict(list)
-            for t in transitions:
-                if not t["used"]:
-                    continue
-                a, b, (dx, dy, dz) = t["a"], t["b"], t["delta"]
-                if a in resolved and b not in resolved:
-                    tx, ty, tz = resolved[a]
-                    votes[b].append((tx + dx, ty + dy, tz + dz))
-                elif b in resolved and a not in resolved:
-                    tx, ty, tz = resolved[b]
-                    votes[a].append((tx - dx, ty - dy, tz - dz))
-            if not votes:
-                break
-            for key, values in votes.items():
-                if key not in resolved:
-                    resolved[key] = tuple(
-                        statistics.median(v[i] for v in values) for i in range(3)
-                    )
-        # Then refine every new tile against all of its boundaries at once, so one
-        # noisy crossing cannot drag a tile away from its neighbours. The model's
-        # tiles stay pinned.
-        for _ in range(iterations):
-            change = 0.0
-            for key in new_keys:
-                if key not in resolved:
-                    continue
-                values = []
-                for t in transitions:
-                    if not t["used"]:
-                        continue
-                    dx, dy, dz = t["delta"]
-                    if t["a"] == key and t["b"] in resolved:
-                        bx, by, bz = resolved[t["b"]]
-                        values.append((bx - dx, by - dy, bz - dz))
-                    elif t["b"] == key and t["a"] in resolved:
-                        ax, ay, az = resolved[t["a"]]
-                        values.append((ax + dx, ay + dy, az + dz))
-                if not values:
-                    continue
-                mean = tuple(sum(v[i] for v in values) / len(values) for i in range(3))
-                old = resolved[key]
-                resolved[key] = mean
-                change = max(change, math.hypot(mean[0] - old[0], mean[2] - old[2]))
-            if change < 0.01:
-                break
-        return resolved
-
-    resolved = solve()
-    for _ in range(6):
-        dropped = 0
-        for t in transitions:
-            if not t["used"] or t["a"] not in resolved or t["b"] not in resolved:
-                continue
-            ax, _, az = resolved[t["a"]]
-            bx, _, bz = resolved[t["b"]]
-            dx, _, dz = t["delta"]
-            if math.hypot(ax + dx - bx, az + dz - bz) > MAX_JUMP:
-                t["used"] = False
-                dropped += 1
-        if not dropped:
-            break
-        resolved = solve()
-        print(f"dropped {dropped} respawn boundaries")
-    return resolved
+def write_model(model, resolved, loop, path: Path, report, sources: int):
+    """The tile table at the solved origins and, unless `loop` is None, a
+    centreline through it."""
+    text = path.read_text(encoding="utf-8")
+    kept = [key for key in model if key not in resolved]
+    if kept:
+        print(f"warning: {len(kept)} listed tiles were not solved and keep their old origin: {kept}")
+    tile_lines = []
+    for key in model:
+        tx, ty, tz = resolved.get(key, model[key])
+        tile_lines.append(f"        {{ place: {key[0]}, extra: {key[1]}, tx: {tx:.2f}, tz: {tz:.2f}, ty: {ty:.2f} }},")
+    line_lines = []
+    for key in loop or []:
+        x, y, z = resolved[key]
+        line_lines.append(f"        {{ x: {x:.2f}, y: {y:.2f}, z: {z:.2f}, width: 20.0 }},")
+    text = re.sub(r"(tiles:\s*\[)[^\]]*(\])", lambda m: m.group(1) + "\n" + "\n".join(tile_lines) + "\n    " + m.group(2), text, count=1, flags=re.S)
+    if loop is not None:
+        text = re.sub(r"(centerline:\s*\[)[^\]]*(\])", lambda m: m.group(1) + "\n" + "\n".join(line_lines) + "\n    " + m.group(2), text, count=1, flags=re.S)
+    header = (
+        f"// Generated by scripts/derive_tiles.py from {sources} recorded races: every\n"
+        f"// tile solved at once from {report['crossings']} tile crossings (scripts/solve_tiles.py),\n"
+        "// with the car's motion between updates; the centreline then refitted on the\n"
+        "// driven lines by scripts/refit_centreline.py.\n"
+    )
+    text = header + text[text.index("// Raw game frame"):]
+    path.write_text(text, encoding="utf-8", newline="\n")
+    print(f"{len(model)} tiles" + (f" and a {len(loop)}-point centreline" if loop else "") + f" -> {path}")
 
 
 def write_extras(model, resolved, path: Path):
@@ -172,10 +161,10 @@ def write_extras(model, resolved, path: Path):
         (key, value) for key, value in resolved.items() if key not in model
     )
     lines = [
-        "// Downtown Central tiles the shipped model never surveyed: the route change",
+        "// Downtown Central tiles the main table does not list: the route change",
         "// opened these sections, and the jump after it respawned cars in the middle",
-        "// of them. Derived by chaining tile-local positions across every boundary,",
-        "// anchored on the known tiles and dropping the respawn jumps.",
+        "// of them. Solved with every other tile from the recorded crossings",
+        "// (scripts/solve_tiles.py).",
         "//",
         "// Generated by scripts/derive_tiles.py; do not edit by hand.",
         "export interface ExtraTile {",
@@ -206,7 +195,7 @@ def clean_branch_passes(cars, resolved, surveyed):
     """
     left = right = None
     for frames in cars.values():
-        frames.sort()
+        frames.sort(key=lambda frame: frame[0])
         for start, frame in enumerate(frames):
             if frame[1] != (39, 0):
                 continue
@@ -230,7 +219,7 @@ def clean_branch_passes(cars, resolved, surveyed):
             world = []
             previous = None
             clean = True
-            for time, key, x, y, z in frames[start : end + 1]:
+            for time, key, x, y, z, *_ in frames[start : end + 1]:
                 if key not in resolved:
                     clean = False
                     break
@@ -336,6 +325,12 @@ def write_branch(races, resolved, path: Path, widths_path: Path, centreline, mod
     if left is not None and right is not None:
         for index, point in enumerate(right):
             other, distance = foot_on(point, left)
+            if distance > SAME_ROAD:
+                # The two passes are on different roads here (the route has
+                # parallel alternatives): their middle is between the roads.
+                # Follow the right pass and let the coverage set the width.
+                centre.append((point[0], point[1], point[2], point[3], 4.5, 0.0))
+                continue
             before = right[max(0, index - 1)]
             after = right[min(len(right) - 1, index + 1)]
             tx = after[0] - before[0]
@@ -441,12 +436,12 @@ def write_branch(races, resolved, path: Path, widths_path: Path, centreline, mod
     branch_keys = {(point[3][0], point[3][1]) for point in points}
     main_xz = [(c[0], c[2]) for c in centreline]
     wide = []
-    for cars_of_race in races:
-        for frames in cars_of_race.values():
-            frames = sorted(frames)
+    for race_index, cars_of_race in enumerate(races):
+        for car, frames in cars_of_race.items():
+            frames = sorted(frames, key=lambda frame: frame[0])
             previous = None
             quiet_until = -1
-            for t, key, x, y, z in frames:
+            for t, key, x, y, z, *_ in frames:
                 if key not in resolved:
                     previous = None
                     continue
@@ -461,9 +456,9 @@ def write_branch(races, resolved, path: Path, widths_path: Path, centreline, mod
                     continue
                 if min(math.hypot(world[0] - mx, world[2] - mz) for mx, mz in main_xz) <= 12.0:
                     continue
-                wide.append(world)
-    cover = [0.0] * len(points)
-    for sx, sy, sz in wide:
+                wide.append((*world, (race_index, car)))
+    reached: list[list[float]] = [[] for _ in points]
+    for sx, sy, sz, driver in wide:
         nearest, distance = min(
             (
                 (index, math.hypot(sx - point[0], sz - point[2]))
@@ -472,7 +467,20 @@ def write_branch(races, resolved, path: Path, widths_path: Path, centreline, mod
             key=lambda item: item[1],
         )
         if distance <= 60.0:
-            cover[nearest] = max(cover[nearest], distance)
+            reached[nearest].append((distance, driver))
+
+    # A distance only one or two cars reach is a wreck or a landing, not a line
+    # anybody drove: one car sliding 30 m off the road and stopping there, or
+    # one stray position, drew the road 60-100 m wide. Each car counts once, by
+    # its farthest position.
+    def covered(values):
+        farthest: dict = {}
+        for distance, driver in values:
+            farthest[driver] = max(farthest.get(driver, 0.0), distance)
+        ranked = sorted(farthest.values())
+        return ranked[-COVER_CARS] if len(ranked) >= COVER_CARS else 0.0
+
+    cover = [covered(values) for values in reached]
     for index, point in enumerate(points):
         x, y, z, key, half, bank = point
         points[index] = (x, y, z, key, max(half, min(60.0, cover[index] + 3.5)), bank)
@@ -539,15 +547,24 @@ def write_branch(races, resolved, path: Path, widths_path: Path, centreline, mod
 def main() -> None:
     # Every race given shares one solve, so their tile offsets agree; chaining
     # each race on its own would leave them a few metres apart.
-    races = [read_race(Path(path)) for path in sys.argv[1:]]
+    keep_centreline = "--keep-centreline" in sys.argv
+    races = drop_repeats([read_race(Path(path)) for path in sys.argv[1:] if not path.startswith("--")])
     if not races:
         raise SystemExit("usage: derive_tiles.py <race.csv> [more.csv ...]")
-    segments = {}
-    for index, cars in enumerate(races):
-        for sender, runs in segments_of(cars).items():
-            segments[(index, sender)] = runs
     model = read_model(MODEL)
-    resolved = derive(model, segments)
+    start = next(iter(model))
+    resolved, _, report = solve_tiles.solve(races, start, model[start])
+    print(
+        f"velocity scale {report['k']:.4f}; {report['crossings']} crossings, "
+        f"{report['pairs_kept']} of {report['pairs_seen']} tile pairs kept, {report['tiles']} tiles; "
+        f"pair residual median {report['residual_median']:.2f} m, max {report['residual_max']:.2f} m"
+    )
+    if report["dropped"]:
+        print(f"dropped as inconsistent (respawns): {report['dropped']}")
+    if report["unplaced"]:
+        print(f"not placed (too few clean crossings): {report['unplaced']}")
+    loop = None if keep_centreline else solve_tiles.main_loop(solve_tiles.directed_counts(races), start)
+    write_model(model, resolved, loop, MODEL, report, len(races))
     write_extras(model, resolved, EXTRAS)
     write_branch(races, resolved, BRANCH, BRANCH_WIDTHS, read_centreline(MODEL), model)
 

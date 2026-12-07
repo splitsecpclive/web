@@ -40,11 +40,11 @@ function centreOfRow(geometry: THREE.BufferGeometry, row: number): [number, numb
 
 describe('branchRange', () => {
     it('leaves and rejoins the surveyed loop at the measured tiles', () => {
-        expect(range).toEqual({ leave: 11, rejoin: 85 });
+        expect(range).toEqual({ leave: 11, rejoin: 91 });
     });
 
     it('ends the drawn branch where it first reaches the rejoin tile', () => {
-        expect(merge).toBe(235);
+        expect(merge).toBe(237);
         const join = track.tiles.find((tile) => tile.place === 18 && tile.extra === 0)!;
         expect(Math.hypot(branchPath[merge].x - join.tx, branchPath[merge].z - join.tz)).toBeLessThanOrEqual(12);
         // The point before it is still out on the detour.
@@ -98,8 +98,9 @@ describe('ribbonGeometry', () => {
     });
 
     it('walks a range forward through the seam', () => {
-        const geometry = ribbonGeometry(track, low, high, 190, 3);
-        expect(geometry.userData.order).toEqual([190, 0, 1, 2, 3]);
+        const last = track.centerline.length - 1;
+        const geometry = ribbonGeometry(track, low, high, last, 3);
+        expect(geometry.userData.order).toEqual([last, 0, 1, 2, 3]);
     });
 });
 

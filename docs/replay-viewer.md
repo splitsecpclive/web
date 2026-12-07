@@ -56,12 +56,24 @@ the transform and is why map previews kept coming out mirrored; it is corrected.
 ## Tiles
 
 `world = local + T[(place, extra)]`. The tile frames share one orientation;
-only their origins differ. The table shipped in
-`web/resources/js/lib/tracks/downtown.ts` is the match-87 survey (217 tiles,
-191 centreline points, 3.82 km a lap), rebuilt from the clean left and right
-laps described in `server/docs/track-reconstruction.md`. Each tile's transform
-is the average of the two laps' chains where both visit it, and the centreline
-is sampled along the pairs, so both laps sit at half the surveyed width from it.
+only their origins differ. The tiles are the game's track nodes (`place |
+extra << 8`). The table shipped in `web/resources/js/lib/tracks/downtown.ts`
+(217 tiles, 66 more in `downtownExtras.ts`, a 203-point centreline, 4.8 km a
+lap) is solved from every recorded race at once by `scripts/derive_tiles.py`
+and `scripts/solve_tiles.py`: each crossing from tile a to tile b measures
+`T[b] - T[a] = p_a - p_b + v * dt`, the car's motion between the two updates
+included. Rebuild it with:
+
+```
+python scripts/derive_tiles.py <race.csv>...
+python scripts/refit_centreline.py <race.csv>... --apply
+python scripts/derive_tiles.py --keep-centreline <race.csv>...
+```
+
+from the CSV of `splitsecpclive replay` (it needs the clock and velocity
+columns). The earlier match-87 survey chained tiles without the motion and
+came out about a quarter too small; `server/docs/track-reconstruction.md` has
+both.
 
 which model the page uses comes from the match's own `track` byte (0-14, the
 host's lobby message), through the registry in

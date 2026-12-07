@@ -41,24 +41,25 @@ def main() -> None:
             r"\{\s*x: (-?[\d.]+),\s*y: (-?[\d.]+),\s*z: (-?[\d.]+),\s*width: (-?[\d.]+)", body
         )
     ]
-    extras = {
-        (int(a), int(b))
-        for a, b, *_ in re.findall(
-            r"\{\s*place:\s*(\d+),\s*extra:\s*(\d+),\s*tx:",
+    extra_tiles = {
+        (int(a), int(b)): (float(tx), float(ty), float(tz))
+        for a, b, tx, ty, tz in re.findall(
+            r"\{\s*place:\s*(\d+),\s*extra:\s*(\d+),\s*tx:\s*(-?[\d.]+),\s*ty:\s*(-?[\d.]+),\s*tz:\s*(-?[\d.]+)",
             Path("resources/js/lib/tracks/downtownExtras.ts").read_text(encoding="utf-8"),
         )
     }
+    extras = set(extra_tiles)
+    # The tiles as derive_tiles.py solved them: the table and its extras.
+    resolved = {**model, **extra_tiles}
 
     samples: list[tuple[float, float, float]] = []
     skipped = 0
-    for path in paths:
-        race = d.read_race(path)
-        resolved = d.derive(model, d.segments_of(race))
+    for race in d.drop_repeats([d.read_race(path) for path in paths]):
         for frames in race.values():
-            frames.sort()
+            frames.sort(key=lambda frame: frame[0])
             previous = None
             quiet_until = -1
-            for t, key, x, y, z in frames:
+            for t, key, x, y, z, *_ in frames:
                 if key not in resolved:
                     previous = None
                     continue
