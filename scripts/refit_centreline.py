@@ -110,13 +110,8 @@ def main() -> None:
         if apply and smoothed_width[index] is not None:
             points[index][3] = max(8.0, min(40.0, smoothed_width[index]))
 
-    # Height: the chain steps at every tile; average the steps away.
-    heights = [p[1] for p in points]
-    if apply:
-        for index in range(count):
-            window = [heights[(index + step) % count] for step in range(-4, 5)]
-            points[index][1] = sum(window) / len(window)
-
+    # Height is deliberately left alone: the cars are placed with each tile's
+    # ty, so the centreline must keep the same chain or they float above it.
     print(f"{moved} of {count} points would move; "
           f"median shift {statistics.median([math.hypot(s[0], s[1]) for s in shifts if s]):.1f} m")
     if not apply and not heights_only:
@@ -126,18 +121,14 @@ def main() -> None:
                 print(f"  {index:3d}: shift ({shift[0]:5.1f}, {shift[1]:5.1f}) width {widths[index]:.1f}")
         return
     if heights_only:
-        # Only the height: the surveyed tiles step by up to 2.9 m, which draws
-        # the road as tilted plates. The line and widths are left alone.
+        # Only the height. Note: the centreline's height must stay the tile
+        # chain's, or the cars (placed with the tile's ty) float above the road.
         heights = [p[1] for p in points]
         for index in range(count):
             window = [heights[(index + step) % count] for step in range(-4, 5)]
             points[index][1] = sum(window) / len(window)
         print("smoothed the centreline height")
-    elif apply:
-        heights = [p[1] for p in points]
-        for index in range(count):
-            window = [heights[(index + step) % count] for step in range(-4, 5)]
-            points[index][1] = sum(window) / len(window)
+
 
     lines = []
     for x, y, z, width in points:
