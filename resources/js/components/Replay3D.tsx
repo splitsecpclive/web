@@ -1550,19 +1550,30 @@ export default function Replay3D({
                 <div
                     style={{
                         position: 'absolute',
-                        left: '50%',
-                        bottom: 48,
-                        transform: 'translateX(-50%)',
-                        padding: '6px 10px',
-                        borderRadius: 4,
-                        background: 'rgba(9, 11, 14, 0.85)',
-                        color: '#dee2e6',
-                        fontSize: 12,
-                        whiteSpace: 'nowrap',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'rgba(4, 7, 11, 0.45)',
                         pointerEvents: 'none',
                     }}
                 >
-                    Click to move the camera · Esc to stop
+                    <div
+                        style={{
+                            padding: '14px 22px',
+                            borderRadius: 6,
+                            background: 'rgba(9, 11, 14, 0.92)',
+                            border: '1px solid rgba(120, 170, 220, 0.55)',
+                            color: '#e8f1fb',
+                            fontSize: 16,
+                            fontWeight: 600,
+                            textAlign: 'center',
+                            lineHeight: 1.4,
+                        }}
+                    >
+                        Click to move the camera
+                        <div style={{ marginTop: 3, fontSize: 12, fontWeight: 400, color: '#9fb6cc' }}>Esc to stop</div>
+                    </div>
                 </div>
             )}
             <div
