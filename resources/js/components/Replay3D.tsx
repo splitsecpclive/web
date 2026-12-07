@@ -250,6 +250,17 @@ function mapFrames(frames: Replay3DFrame[], track: TrackModel, lane: number): Wo
                 dz: piece[index].z + tile.tz - path[index].z,
             });
         }
+        // Spread each correction over its neighbours. A tile boundary can step a
+        // few metres (the survey's tile origins carry that much error), and
+        // anchoring every frame exactly turns the step into a kink that the trail
+        // curve then exaggerates into a loop. The motion stays in `path`; only the
+        // correction is smoothed.
+        const corrections = anchors.map((anchor) => ({ ...anchor }));
+        for (let index = 0; index < anchors.length; index += 1) {
+            const window = corrections.slice(Math.max(0, index - 3), index + 4);
+            anchors[index].dx = window.reduce((sum, item) => sum + item.dx, 0) / window.length;
+            anchors[index].dz = window.reduce((sum, item) => sum + item.dz, 0) / window.length;
+        }
 
         const mapped: WorldFrame[] = [];
         let anchor = -1;
