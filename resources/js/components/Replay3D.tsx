@@ -69,6 +69,8 @@ interface SceneView {
     branch: THREE.Object3D | null;
     /** The surveyed road the route change closes; made see-through on the switch. */
     closedRoad: THREE.Mesh | null;
+    /** Road laid along each clean driven line, over the surveyed ribbon. */
+    roads: THREE.Mesh[];
     branchStart: number;
     /** The tile grid, its cell shading and the hover highlight. */
     cells: THREE.LineSegments;
@@ -808,6 +810,39 @@ function ribbonGeometry(
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
     geometry.userData.baseColours = baseColours;
     geometry.userData.heightColours = heightColours;
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    return geometry;
+}
+
+/**
+ * A road strip along one clean driven line. The surveyed centreline plus a
+ * width cannot follow every ragged edge a lap takes, so the driven line itself
+ * is laid down as road: any surface a car reached without a respawn is drivable.
+ */
+function drivenRoad(frames: WorldFrame[], width = 9): THREE.BufferGeometry {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let index = 0; index < frames.length; index += 1) {
+        const previous = frames[Math.max(0, index - 1)];
+        const next = frames[Math.min(frames.length - 1, index + 1)];
+        const dx = next.x - previous.x;
+        const dz = next.z - previous.z;
+        const length = Math.hypot(dx, dz) || 1;
+        const nx = -dz / length;
+        const nz = dx / length;
+        const x = -frames[index].x;
+        const y = frames[index].y + 0.02;
+        const z = -frames[index].z;
+        positions.push(x + nx * width * 0.5, y, z + nz * width * 0.5);
+        positions.push(x - nx * width * 0.5, y, z - nz * width * 0.5);
+    }
+    for (let index = 0; index + 1 < frames.length; index += 1) {
+        const a = index * 2;
+        indices.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
@@ -1592,6 +1627,7 @@ export default function Replay3D({
             ribbon,
             branch: null,
             closedRoad,
+            roads: [],
             branchStart: 0,
             cells,
             quads,
@@ -1761,6 +1797,29 @@ export default function Replay3D({
                     for (const material of materials) material.dispose();
                 }
             });
+        }
+
+        for (const road of state.roads) {
+            state.scene.remove(road);
+            road.geometry.dispose();
+            (road.material as THREE.Material).dispose();
+        }
+        state.roads = [];
+        for (const car of world) {
+            for (const lap of car.laps) {
+                if (lap.length < 2) continue;
+                const mesh = new THREE.Mesh(
+                    drivenRoad(lap),
+                    new THREE.MeshStandardMaterial({
+                        color: 0x2a313b,
+                        roughness: 0.95,
+                        metalness: 0.05,
+                        side: THREE.DoubleSide,
+                    }),
+                );
+                state.scene.add(mesh);
+                state.roads.push(mesh);
+            }
         }
 
         state.cars = world.map((car) => {
