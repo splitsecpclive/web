@@ -20,7 +20,7 @@ sys.path.insert(0, "scripts")
 import derive_tiles as d
 
 MODEL = Path("resources/js/lib/tracks/downtown.ts")
-REACH = 30.0
+REACH = 45.0
 
 
 def main() -> None:
@@ -99,9 +99,18 @@ def main() -> None:
 
     shift_x = smooth([s[0] if s else None for s in shifts])
     shift_z = smooth([s[1] if s else None for s in shifts])
-    # Widths are the noisiest part of a survey; one point's spread is not the
-    # road's width, and a 13 m step between neighbours draws a plate.
-    smoothed_width = smooth(widths, window=5)
+    # Widths are the noisiest part of a survey, and a 13 m step between
+    # neighbours draws a plate. Smooth with a max, not a mean: averaging would
+    # pull the envelope back below a line that a lap really drove.
+    smoothed_width = [None] * len(widths)
+    for index in range(len(widths)):
+        window = [
+            widths[(index + step) % len(widths)]
+            for step in range(-2, 3)
+            if widths[(index + step) % len(widths)] is not None
+        ]
+        if window:
+            smoothed_width[index] = max(window)
 
     moved = 0
     for index, (px, py, pz, width) in enumerate(points):
@@ -111,7 +120,7 @@ def main() -> None:
         points[index][0] = px + (sx if apply else 0.0)
         points[index][2] = pz + (sz if apply else 0.0)
         if apply and smoothed_width[index] is not None:
-            points[index][3] = max(8.0, min(40.0, smoothed_width[index]))
+            points[index][3] = max(8.0, min(60.0, smoothed_width[index]))
 
     # Height is deliberately left alone: the cars are placed with each tile's
     # ty, so the centreline must keep the same chain or they float above it.
