@@ -325,6 +325,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                             followKey={followKey}
                             segments={segmentRanges}
                             wrecks={wrecks}
+                            showTiles={showTiles}
                         />
                         <div className="d-flex align-items-center gap-2 mt-3">
                             <Button
@@ -392,7 +393,7 @@ export default function Replay({ replay }: { replay: Replay }) {
                                     onChange={(event) => setShowTiles(event.target.checked)}
                                 />
                                 <Label for="show-tiles" className="form-check-label small text-secondary">
-                                    Tile map
+                                    Tile boundaries
                                 </Label>
                             </div>
                             {cameraMode === 'follow' && (

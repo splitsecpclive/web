@@ -60,6 +60,9 @@ interface SceneView {
     /** The road a route change opened, once the cars have used it. */
     branch: THREE.Object3D | null;
     branchStart: number;
+    /** The tile grid and its hover highlight. */
+    cells: THREE.LineSegments;
+    highlight: THREE.LineSegments;
     raf: number;
     setMode: (mode: CameraMode) => void;
     follow: (frames: WorldFrame[] | null, time: number) => void;
@@ -688,6 +691,7 @@ export default function Replay3D({
     followKey,
     segments,
     wrecks = [],
+    showTiles = false,
 }: {
     track: TrackModel;
     cars: Replay3DCar[];
@@ -696,11 +700,14 @@ export default function Replay3D({
     followKey: string;
     segments: { start: number; end: number }[];
     wrecks?: { car: number; start: number; end: number }[];
+    showTiles?: boolean;
 }) {
     const mount = useRef<HTMLDivElement>(null);
     const view = useRef<SceneView | null>(null);
     const speedRef = useRef(1);
     const [speedLabel, setSpeedLabel] = useState('1.00x');
+    const showTilesRef = useRef(showTiles);
+    showTilesRef.current = showTiles;
     const world = useMemo(() => {
         const centre = centrelineOf(track);
         return cars.map((car, index) => {
@@ -794,6 +801,13 @@ export default function Replay3D({
             };
         });
     }, [world, track, time]);
+
+    useEffect(() => {
+        const current = view.current;
+        if (!current) return;
+        current.cells.visible = showTiles;
+        if (!showTiles) current.highlight.visible = false;
+    }, [showTiles]);
 
     useEffect(() => {
         const element = mount.current;
@@ -1045,6 +1059,107 @@ export default function Replay3D({
         grid.position.set(cx, -0.2, cz);
         scene.add(grid);
 
+        // Tile boundaries: a tick across the road at each tile origin. The tiles
+        // are not a 2D grid — their origins step along the track (median 16.6 m
+        // apart, aligned within 5.5 degrees of the road heading) — so a sector
+        // line is the honest drawing.
+        const ticks: number[] = [];
+        for (const tile of track.tiles) {
+            let best = { d: Infinity, nx: 0, nz: 0 };
+            for (let i = 0; i < track.centerline.length; i += 1) {
+                const a = track.centerline[i];
+                const b = track.centerline[(i + 1) % track.centerline.length];
+                const vx = b.x - a.x;
+                const vz = b.z - a.z;
+                const len2 = vx * vx + vz * vz || 1;
+                let p = ((tile.tx - a.x) * vx + (tile.tz - a.z) * vz) / len2;
+                p = Math.max(0, Math.min(1, p));
+                const d = Math.hypot(tile.tx - (a.x + vx * p), tile.tz - (a.z + vz * p));
+                if (d < best.d) {
+                    const length = Math.sqrt(len2);
+                    best = { d, nx: -vz / length, nz: vx / length };
+                }
+            }
+            const half = 13;
+            ticks.push(
+                -(tile.tx + best.nx * half),
+                0.15,
+                -(tile.tz + best.nz * half),
+                -(tile.tx - best.nx * half),
+                0.15,
+                -(tile.tz - best.nz * half),
+            );
+        }
+        const cellGeometry = new THREE.BufferGeometry();
+        cellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
+        const cells = new THREE.LineSegments(
+            cellGeometry,
+            new THREE.LineBasicMaterial({ color: 0x4a6f96, transparent: true, opacity: 0.85 }),
+        );
+        cells.visible = showTilesRef.current;
+        scene.add(cells);
+
+        const highlightGeometry = new THREE.BufferGeometry();
+        highlightGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-13, 0.2, 0, 13, 0.2, 0], 3));
+        const highlight = new THREE.LineSegments(highlightGeometry, new THREE.LineBasicMaterial({ color: 0x8fd8ff }));
+        highlight.visible = false;
+        scene.add(highlight);
+
+        const tooltip = document.createElement('div');
+        tooltip.style.cssText =
+            'position:absolute;pointer-events:none;padding:2px 6px;border-radius:3px;' +
+            'background:rgba(9,11,14,0.88);color:#dbeafe;font-size:12px;white-space:nowrap;display:none;' +
+            'border:1px solid rgba(120,170,220,0.5)';
+        element.appendChild(tooltip);
+
+        const raycaster = new THREE.Raycaster();
+        const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const hitPoint = new THREE.Vector3();
+        const onHover = (event: PointerEvent) => {
+            if (!cells.visible) {
+                tooltip.style.display = 'none';
+                highlight.visible = false;
+                return;
+            }
+            const rect = renderer.domElement.getBoundingClientRect();
+            const ndc = new THREE.Vector2(
+                ((event.clientX - rect.left) / rect.width) * 2 - 1,
+                -((event.clientY - rect.top) / rect.height) * 2 + 1,
+            );
+            raycaster.setFromCamera(ndc, camera);
+            if (!raycaster.ray.intersectPlane(ground, hitPoint)) {
+                tooltip.style.display = 'none';
+                highlight.visible = false;
+                return;
+            }
+            let best = -1;
+            let bestDistance = 16;
+            track.tiles.forEach((tile, index) => {
+                const d = Math.hypot(-tile.tx - hitPoint.x, -tile.tz - hitPoint.z);
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    best = index;
+                }
+            });
+            if (best < 0) {
+                tooltip.style.display = 'none';
+                highlight.visible = false;
+                return;
+            }
+            const tile = track.tiles[best];
+            tooltip.textContent = `${best} · ${tile.place}:${tile.extra}`;
+            tooltip.style.display = 'block';
+            tooltip.style.left = `${event.clientX - rect.left + 14}px`;
+            tooltip.style.top = `${event.clientY - rect.top + 14}px`;
+            highlight.position.set(-tile.tx, 0, -tile.tz);
+            highlight.visible = true;
+        };
+        renderer.domElement.addEventListener('pointermove', onHover);
+        renderer.domElement.addEventListener('pointerleave', () => {
+            tooltip.style.display = 'none';
+            highlight.visible = false;
+        });
+
         const resize = () => {
             const width = element.clientWidth;
             const height = element.clientHeight;
@@ -1067,6 +1182,8 @@ export default function Replay3D({
             reset,
             branch: null,
             branchStart: 0,
+            cells,
+            highlight,
         };
         if (branch) {
             const mesh = new THREE.Mesh(
@@ -1128,6 +1245,8 @@ export default function Replay3D({
             observer.disconnect();
             renderer.domElement.removeEventListener('pointerdown', onPointerDown);
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
+            renderer.domElement.removeEventListener('pointermove', onHover);
+            tooltip.remove();
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
             renderer.domElement.removeEventListener('pointercancel', onPointerUp);
             renderer.domElement.removeEventListener('contextmenu', onContextMenu);
