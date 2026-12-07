@@ -629,6 +629,8 @@ function branchGeometry(low: number, high: number): THREE.BufferGeometry {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
     geometry.userData.baseColours = baseColours;
     geometry.userData.heightColours = heightColours;
+    geometry.userData.order = frames.map((_, index) => index);
+    geometry.userData.pointHeights = frames.map((frame) => heightRamp(frame.y, low, high));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
@@ -815,6 +817,8 @@ function ribbonGeometry(
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(baseColours, 3));
     geometry.userData.baseColours = baseColours;
     geometry.userData.heightColours = heightColours;
+    geometry.userData.order = order;
+    geometry.userData.pointHeights = order.map((index) => heightRamp(points[index].y, low, high));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
@@ -853,28 +857,71 @@ function onRoad(track: TrackModel, x: number, z: number): boolean {
 }
 
 /**
- * Centreline points where the road sits above a car under it, which cannot be
- * right: the road is the surface the car rests on.
+ * Road points that sit above a car passing under them, which cannot be right:
+ * the road is the surface the car rests on.
+ *
+ * Every frame of every car is tested, so the whole road is checked regardless
+ * of what the replay is showing. Cars that fell out of the map after a wreck
+ * (their y plunges far below the level) are ignored.
  */
-function roadAboveCars(track: TrackModel, world: { smoothed: WorldFrame[] }[]): Set<number> {
+function roadAboveCars(
+    points: { x: number; y: number; z: number }[],
+    world: { smoothed: WorldFrame[] }[],
+): Set<number> {
     const suspect = new Set<number>();
     for (const car of world) {
         for (const frame of car.smoothed) {
+            if (frame.y < -40) continue;
             let best = -1;
             let bestDistance = Number.POSITIVE_INFINITY;
-            for (let index = 0; index < track.centerline.length; index += 1) {
-                const point = track.centerline[index];
-                const distance = (point.x - frame.x) ** 2 + (point.z - frame.z) ** 2;
+            for (let index = 0; index < points.length; index += 1) {
+                const distance = (points[index].x - frame.x) ** 2 + (points[index].z - frame.z) ** 2;
                 if (distance < bestDistance) {
                     bestDistance = distance;
                     best = index;
                 }
             }
             if (best < 0 || Math.sqrt(bestDistance) > 12) continue;
-            if (track.centerline[best].y > frame.y + 1.5) suspect.add(best);
+            if (points[best].y > frame.y + 1.5) suspect.add(best);
         }
     }
     return suspect;
+}
+
+/**
+ * Repaint a road mesh from its stored per-point colours, turning hot pink every
+ * point where the road sits above a car. The geometry is built before the cars
+ * are known, so this runs again once they are.
+ */
+function paintAboveRoad(
+    geometry: THREE.BufferGeometry,
+    suspect: Set<number>,
+    base: [number, number, number],
+    heightMap: boolean,
+): void {
+    const order = geometry.userData.order as number[] | undefined;
+    const heights = geometry.userData.pointHeights as number[][] | undefined;
+    if (!order || !heights) return;
+    const baseColours: number[] = [];
+    const heightColours: number[] = [];
+    for (let slot = 0; slot < order.length; slot += 1) {
+        const pink = suspect.has(order[slot]);
+        for (let edge = 0; edge < 2; edge += 1) {
+            if (pink) {
+                baseColours.push(1, 0.08, 0.6);
+                heightColours.push(1, 0.08, 0.6);
+            } else {
+                baseColours.push(base[0], base[1], base[2]);
+                heightColours.push(heights[slot][0], heights[slot][1], heights[slot][2]);
+            }
+        }
+    }
+    geometry.userData.baseColours = baseColours;
+    geometry.userData.heightColours = heightColours;
+    geometry.setAttribute(
+        'color',
+        new THREE.Float32BufferAttribute(heightMap ? heightColours : baseColours, 3),
+    );
 }
 
 function trailGeometry(frames: WorldFrame[]): {
@@ -1320,11 +1367,10 @@ export default function Replay3D({
                 side: THREE.DoubleSide,
             });
         const range = branchRange(track);
-        const suspect = roadAboveCars(track, world);
         // The old road is its own mesh so it can be made see-through when the
         // route change closes it; one mesh could not be partly transparent.
         const ribbon = new THREE.Mesh(
-            ribbonGeometry(track, lowHeight, highHeight, range?.rejoin, range?.leave, suspect),
+            ribbonGeometry(track, lowHeight, highHeight, range?.rejoin, range?.leave),
             roadMaterial(),
         );
         ribbon.userData.standard = ribbon.material;
@@ -1335,7 +1381,7 @@ export default function Replay3D({
         scene.add(ribbon);
         const closedRoad = range
             ? new THREE.Mesh(
-                  ribbonGeometry(track, lowHeight, highHeight, range.leave, range.rejoin, suspect),
+                  ribbonGeometry(track, lowHeight, highHeight, range.leave, range.rejoin),
                   roadMaterial(),
               )
             : null;
@@ -1892,6 +1938,24 @@ export default function Replay3D({
 
             return { trails, marker, drop };
         });
+
+        // The cars are only known now, so this is where the road can be checked
+        // for sitting above one. The closed road is drawn from the same
+        // centreline, so it shares the main road's set.
+        const painted = heightMapRef.current;
+        const above = roadAboveCars(track.centerline, world);
+        if (state.ribbon) paintAboveRoad(state.ribbon.geometry, above, [0.16, 0.19, 0.23], painted);
+        if (state.closedRoad) {
+            paintAboveRoad(state.closedRoad.geometry, above, [0.16, 0.19, 0.23], painted);
+        }
+        if (state.branch instanceof THREE.Mesh) {
+            paintAboveRoad(
+                state.branch.geometry,
+                roadAboveCars(branchPath, world),
+                [0.21, 0.25, 0.3],
+                painted,
+            );
+        }
     }, [world, branch]);
 
     useEffect(() => {
