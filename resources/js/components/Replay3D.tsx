@@ -1800,12 +1800,10 @@ export default function Replay3D({
                 new THREE.CylinderGeometry(1.1, 1.1, 1, 12, 1, true),
                 new THREE.MeshBasicMaterial({
                     color: 0xff2fa0,
-                    depthTest: false,
                     depthWrite: false,
                     side: THREE.DoubleSide,
                 }),
             );
-            drop.renderOrder = 6;
             drop.visible = false;
             state.scene.add(drop);
 
