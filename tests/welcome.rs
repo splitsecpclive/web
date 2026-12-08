@@ -28,9 +28,9 @@ async fn the_welcome_page_knows_who_is_signed_in(app: Application) -> laravel::R
 
 #[laravel::test]
 async fn every_page_names_the_signed_in_user_for_the_menu(app: Application) -> laravel::Result<()> {
-    app.get("/statistics").await.assert_see(r#""username":null"#);
+    app.get("/legal").await.assert_see(r#""username":null"#);
     let user = User::factory().create().await?;
-    app.get("/statistics")
+    app.get("/legal")
         .acting_as(&user)
         .await
         .assert_see(&format!(r#""username":"{}""#, user.name));
