@@ -1,7 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, Trophy, UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Nav, NavItem, NavLink, TabContent, TabPane } from 'reactstrap';
+import { Container, Nav, NavItem, NavLink, TabContent, TabPane } from 'reactstrap';
 
 import compare from '../../content/compare.md';
 import connect from '../../content/connect.md';
@@ -18,7 +18,8 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
         <div className="position-relative d-flex flex-column align-items-center min-vh-100 overflow-hidden bg-black">
             <Backdrop />
 
-            <div className="position-relative page w-100 px-3 py-3 my-auto">
+            {/* One Bootstrap container, so every card, the comparison table's included, is as wide as the rest. */}
+            <Container className="position-relative py-3 my-auto">
                 <header className="card welcome-glass text-center mb-3">
                     <div className="card-body px-4">
                         <img src="/favicon.svg" alt="" width={72} height={72} className="mb-3" />
@@ -85,11 +86,8 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
                 </header>
 
                 <Connect />
-            </div>
-
-            <div className="position-relative page page-wide w-100 px-3 pb-3">
                 <Compare />
-            </div>
+            </Container>
 
             <footer className="position-relative align-self-stretch d-flex flex-column align-items-center gap-2 p-3 text-center">
                 <div className="card welcome-glass px-3 py-2">
@@ -195,7 +193,7 @@ function Connect() {
 /** What this server, Split/Second: Revised and Back on Air each do, as checked on 2026-12-05. */
 function Compare() {
     return (
-        <section className="card welcome-glass">
+        <section className="card welcome-glass mt-3">
             <div className="card-body px-4">
                 <h2 className="h5 text-center mb-3">How it compares</h2>
                 <div className="compare small" dangerouslySetInnerHTML={{ __html: compare }} />
