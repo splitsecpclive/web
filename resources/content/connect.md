@@ -4,7 +4,7 @@
 
 ## Desktop app
 
-A tray app that connects your unmodified game to the server, and reconnects when your network changes. It starts with your computer, which its menu can switch off. The builds are unsigned, so Windows may warn.
+A tray app that connects your unmodified game to the server, and reconnects when your network changes. It starts with your computer, which its menu can switch off. Built on GitHub Actions and published as immutable releases, but Windows may warn about it, as it has no digital signature.
 
 <details data-os="windows">
 <summary>Windows</summary>
@@ -38,7 +38,11 @@ Add this line to your hosts file and restart the game. Edit `C:\Windows\System32
 168.119.255.17 splitsecpclive.quazal.net
 ```
 
-Remove the line before using the desktop app. A hosts file takes only an IP address, so if this stops working, the server's address may have changed: check it with `nslookup splitsecpclive.went.tf`.
+Remove the line before using the desktop app. A hosts file takes only an IP address, so if this stops working, the server's address may have changed: check it with the command below from a Terminal.
+
+```bash
+nslookup splitsecpclive.went.tf
+```
 
 ## Advanced: your own DNS
 

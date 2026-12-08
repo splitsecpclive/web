@@ -197,6 +197,11 @@
     margin-bottom: 0;
 }
 
+.connect code.language-bash::before {
+    content: "$ ";
+    opacity: .5;
+}
+
 .connect details {
     margin-bottom: 0.5rem;
 }
@@ -336,4 +341,27 @@
     .legal h3 {
         break-after: avoid;
     }
+}
+
+/* The comparison's marks (lucide icons the Markdown plugin draws in place of its emoji). */
+.compare-mark {
+    vertical-align: -0.2em;
+    margin-right: 0.25em;
+    flex-shrink: 0;
+}
+
+.compare-yes {
+    color: var(--bs-success);
+}
+
+.compare-no {
+    color: var(--bs-danger);
+}
+
+.compare-unknown {
+    color: var(--bs-secondary-color);
+}
+
+.compare-untested {
+    color: var(--bs-warning);
 }

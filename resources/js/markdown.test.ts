@@ -24,3 +24,20 @@ describe('markdown headings', () => {
         }
     });
 });
+
+describe('comparison marks', () => {
+    it('draws the emoji as the site icons, named for screen readers', () => {
+        const html = markdownToHtml(
+            '| A |\n|---|\n| ✅ Yes it does. |\n| ❌ None. |\n| ❓ Unknown. |\n| ⚠️ Not tested. |\n',
+        );
+        expect(html).toContain('class="lucide compare-mark compare-untested"');
+        expect(html).toContain('<span class="visually-hidden">Caution: </span>Not tested.');
+        expect(html).not.toContain('⚠');
+        expect(html).not.toMatch(/[✅❌❓]/u);
+        expect(html).toContain('class="lucide compare-mark compare-yes"');
+        expect(html).toContain('class="lucide compare-mark compare-no"');
+        expect(html).toContain('class="lucide compare-mark compare-unknown"');
+        expect(html).toContain('<span class="visually-hidden">Yes: </span>Yes it does.');
+        expect(html).not.toContain('key=');
+    });
+});
