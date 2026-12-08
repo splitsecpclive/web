@@ -3,7 +3,8 @@ use laravel::http::middleware::{PreventRequestForgery, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, discord, legal, matches, passkeys, replay, statistics, steam, two_factor, welcome,
+    account, auth, dashboard, discord, legal, matches, passkeys, profiles, replay, statistics, steam, two_factor,
+    welcome,
 };
 use crate::http::middleware::scheduled_for_deletion;
 
@@ -56,6 +57,7 @@ pub fn routes(route: &mut Router) {
         route.post("/blocks/lift", dashboard::unblock);
         route.post("/steam/unlink", steam::unlink);
         route.post("/discord/unlink", discord::unlink);
+        route.post("/profiles/{provider}/refresh", profiles::refresh);
         route.get("/security", two_factor::show);
         route.post("/security/password", auth::set_password);
         route.get("/account/data", account::data);

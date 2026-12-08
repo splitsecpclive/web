@@ -18,25 +18,25 @@ const CLAIMED: &str = "https://steamcommunity.com/openid/id/";
 const STATE: &str = "steam_state";
 
 /// The public profile, which needs no API key. Any part may be missing; the link stands without it.
-struct Public {
+pub struct Public {
     /// The display name, which may be anything.
-    name: Option<String>,
-    avatar: Option<String>,
+    pub name: Option<String>,
+    pub avatar: Option<String>,
     /// The custom profile URL's name (`steamcommunity.com/id/<name>`), the nearest thing to a
     /// login name Steam shares: the login name itself is private.
     custom_url: Option<String>,
 }
 
-async fn profile(steam_id: &str) -> Public {
+/// None when Steam could not be reached or did not answer with a profile, so a refresh keeps what
+/// it has rather than erasing it.
+pub async fn profile(steam_id: &str) -> Option<Public> {
     let url = format!("https://steamcommunity.com/profiles/{steam_id}?xml=1");
-    let Ok(response) = client::get(url).await else {
-        return Public {
-            name: None,
-            avatar: None,
-            custom_url: None,
-        };
-    };
+    let response = client::get(url).await.ok().filter(|response| response.successful())?;
     let xml = response.text();
+    // An unknown profile answers <response><error>, not <profile>.
+    if !xml.contains("<profile>") {
+        return None;
+    }
     let element = |name: &str| {
         let (_, rest) = xml.split_once(&format!("<{name}><![CDATA["))?;
         let (value, _) = rest.split_once("]]>")?;
@@ -50,11 +50,11 @@ async fn profile(steam_id: &str) -> Public {
             .is_some_and(|(host, _)| host.ends_with(".steamstatic.com"))
     });
     let custom_url = element("customURL");
-    Public {
+    Some(Public {
         name,
         avatar,
         custom_url,
-    }
+    })
 }
 
 /// What Steam sends back, with the "openid." prefixes.
@@ -144,7 +144,12 @@ pub async fn callback(auth: Auth<User>, session: Session, request: Request) -> l
         return Ok(Redirect::to(back).with("status", "The Steam sign-in could not be verified."));
     };
 
-    let public = profile(&steam_id).await;
+    // The link stands without the profile: a later refresh fills it in.
+    let public = profile(&steam_id).await.unwrap_or(Public {
+        name: None,
+        avatar: None,
+        custom_url: None,
+    });
     let linked = Linked {
         kind: Kind::Steam,
         id: steam_id,

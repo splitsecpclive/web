@@ -59,7 +59,8 @@ async fn store(user_id: i64, linked: &Linked) -> laravel::Result<bool> {
     let updated = match linked.kind {
         Kind::Discord => {
             db::query!(
-                "UPDATE users SET discord_id = {id}, discord_name = {name}, discord_avatar = {avatar}
+                "UPDATE users SET discord_id = {id}, discord_name = {name}, discord_avatar = {avatar},
+                 discord_synced_at = now()
                  WHERE id = {user_id}
                  AND NOT EXISTS (SELECT 1 FROM users WHERE discord_id = {id} AND id <> {user_id})"
             )
@@ -68,7 +69,8 @@ async fn store(user_id: i64, linked: &Linked) -> laravel::Result<bool> {
         }
         Kind::Steam => {
             db::query!(
-                "UPDATE users SET steam_id = {id}, steam_name = {name}, steam_avatar = {avatar}
+                "UPDATE users SET steam_id = {id}, steam_name = {name}, steam_avatar = {avatar},
+                 steam_synced_at = CASE WHEN {avatar} IS NULL AND {name} IS NULL THEN NULL ELSE now() END
                  WHERE id = {user_id}
                  AND NOT EXISTS (SELECT 1 FROM users WHERE steam_id = {id} AND id <> {user_id})"
             )

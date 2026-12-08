@@ -29,11 +29,8 @@ impl Driver for Discord {
             .map_err(|error| social::Error::Provider(error.to_string()))?;
 
         let id = user["id"].as_str().unwrap_or_default().to_owned();
-        // Only an avatar Discord's own CDN serves, built from the ID and the image's hash.
-        let avatar = user["avatar"]
-            .as_str()
-            .filter(|hash| hash.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-            .map(|hash| format!("https://cdn.discordapp.com/avatars/{id}/{hash}.png?size=64"));
+        // Only a picture Discord's own CDN serves: the user's, or the placeholder Discord shows.
+        let avatar = Some(crate::profiles::discord_avatar(&id, user["avatar"].as_str()));
         Ok(Profile {
             id,
             name: user["global_name"].as_str().map(str::to_owned),

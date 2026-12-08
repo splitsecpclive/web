@@ -6,6 +6,7 @@ pub mod external;
 pub mod legal;
 pub mod matches;
 pub mod passkeys;
+pub mod profiles;
 pub mod replay;
 pub mod statistics;
 pub mod steam;

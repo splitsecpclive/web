@@ -8,6 +8,7 @@ import { siDiscord } from 'simple-icons';
 import BrandIcon from '../components/BrandIcon';
 import ClaimByKeyFile from '../components/ClaimByKeyFile';
 import ConfirmIdentity from '../components/ConfirmIdentity';
+import { refreshBrokenAvatar } from '../lib/profileRefresh';
 import type { ConfirmWith } from '../components/ConfirmIdentity';
 import Layout, { Field, Section, SectionGrid, SubmitButton } from '../components/Layout';
 
@@ -186,7 +187,14 @@ export default function Dashboard({
                         <div className={row}>
                             <span className="d-inline-flex align-items-center gap-2">
                                 {discordAvatar && (
-                                    <img src={discordAvatar} alt="" width={40} height={40} className="rounded" />
+                                    <img
+                                        src={discordAvatar}
+                                        alt=""
+                                        width={40}
+                                        height={40}
+                                        className="rounded"
+                                        onError={() => void refreshBrokenAvatar('discord')}
+                                    />
                                 )}
                                 {discordName ?? `Discord ID ${discordId}`}
                             </span>
@@ -217,7 +225,14 @@ export default function Dashboard({
                                 className="d-inline-flex align-items-center gap-2"
                             >
                                 {steamAvatar && (
-                                    <img src={steamAvatar} alt="" width={40} height={40} className="rounded" />
+                                    <img
+                                        src={steamAvatar}
+                                        alt=""
+                                        width={40}
+                                        height={40}
+                                        className="rounded"
+                                        onError={() => void refreshBrokenAvatar('steam')}
+                                    />
                                 )}
                                 {steamName ?? `Steam ID ${steamId}`}
                             </a>
