@@ -1,12 +1,11 @@
-## Desktop app (recommended)
+## Desktop app
 
 A tray app that connects your unmodified game to the server, and reconnects when your network changes. It starts with your computer, which its menu can switch off. The builds are unsigned, so Windows may warn.
 
-[Download for Windows](https://github.com/splitsecpclive/desktop/releases/latest/download/splitsecpclive-windows-x86_64.exe)
-[Download for Linux](https://github.com/splitsecpclive/desktop/releases/latest/download/splitsecpclive-linux-x86_64.tar.gz)
+<details data-os="windows">
+<summary>Windows</summary>
 
-<details>
-<summary>Installing on Windows</summary>
+[Download for Windows](https://github.com/splitsecpclive/desktop/releases/latest/download/splitsecpclive-windows-x86_64.exe)
 
 1. Run the downloaded file. If Windows blocks it, choose *More info*, then *Run anyway*.
 2. It installs itself and adds a tray icon. You can then delete the download.
@@ -14,8 +13,10 @@ A tray app that connects your unmodified game to the server, and reconnects when
 
 </details>
 
-<details>
-<summary>Installing on Linux</summary>
+<details data-os="linux">
+<summary>Linux</summary>
+
+[Download for Linux](https://github.com/splitsecpclive/desktop/releases/latest/download/splitsecpclive-linux-x86_64.tar.gz)
 
 1. Extract it: `tar -xzf splitsecpclive-linux-x86_64.tar.gz`
 2. Run `./splitsecpclive`. It installs itself to `~/.local/share/splitsecpclive`, adds a menu entry and starts at login.

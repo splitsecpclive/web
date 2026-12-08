@@ -1,5 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, Trophy, UserPlus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Nav, NavItem, NavLink, TabContent, TabPane } from 'reactstrap';
 
 import compare from '../../content/compare.md';
 import connect from '../../content/connect.md';
@@ -99,13 +101,92 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
     );
 }
 
+/** One operating system's part of connect.md: a `<details data-os="...">` block. */
+type OsPanel = { os: string; label: string; html: string };
+
+/**
+ * Splits connect.md's per-OS blocks out of its HTML. On GitHub they stay collapsible sections; here they become
+ * tabs. Done on the HTML string, not the DOM, so the server-side render shows the same tabs.
+ */
+function splitOsPanels(html: string): { before: string; panels: OsPanel[]; after: string } {
+    const block = /<details data-os="([a-z]+)">\s*<summary>([^<]*)<\/summary>([\s\S]*?)<\/details>/g;
+    const matches = [...html.matchAll(block)];
+    if (matches.length === 0) {
+        return { before: html, panels: [], after: '' };
+    }
+    const first = matches[0];
+    const last = matches[matches.length - 1];
+    return {
+        before: html.slice(0, first.index),
+        panels: matches.map(([, os, label, body]) => ({ os, label, html: body })),
+        after: html.slice(last.index + last[0].length),
+    };
+}
+
+/** The visitor's likely operating system, from what the browser says; `null` when it is neither we build for. */
+function likelyOs(): string | null {
+    const hints = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const platform = `${hints.userAgentData?.platform ?? ''} ${navigator.platform} ${navigator.userAgent}`;
+    if (/android/i.test(platform)) {
+        return null;
+    }
+    if (/linux|x11|cros|steamos/i.test(platform)) {
+        return 'linux';
+    }
+    if (/win/i.test(platform)) {
+        return 'windows';
+    }
+    return null;
+}
+
+const CONNECT = splitOsPanels(connect);
+
 /** The ways to point an unmodified game at this server, written in Markdown so the README can link to them. */
 function Connect() {
+    const { before, panels, after } = CONNECT;
+    const [selected, setSelected] = useState(panels[0]?.os ?? '');
+
+    // Only in the browser: the server-side render keeps the first tab.
+    useEffect(() => {
+        const os = likelyOs();
+        if (os && panels.some((panel) => panel.os === os)) {
+            setSelected(os);
+        }
+    }, [panels]);
+
     return (
-        <section className="card welcome-glass">
+        <section id="connect" className="card welcome-glass">
             <div className="card-body px-4">
                 <h2 className="h5 text-center mb-3">How to connect</h2>
-                <div className="connect small" dangerouslySetInnerHTML={{ __html: connect }} />
+                <div className="connect small">
+                    <div dangerouslySetInnerHTML={{ __html: before }} />
+                    {panels.length > 0 && (
+                        <div className="os-tabs">
+                            <Nav tabs>
+                                {panels.map((panel) => (
+                                    <NavItem key={panel.os}>
+                                        <NavLink
+                                            tag="button"
+                                            type="button"
+                                            active={selected === panel.os}
+                                            onClick={() => setSelected(panel.os)}
+                                        >
+                                            {panel.label}
+                                        </NavLink>
+                                    </NavItem>
+                                ))}
+                            </Nav>
+                            <TabContent activeTab={selected} className="os-panel">
+                                {panels.map((panel) => (
+                                    <TabPane key={panel.os} tabId={panel.os}>
+                                        <div dangerouslySetInnerHTML={{ __html: panel.html }} />
+                                    </TabPane>
+                                ))}
+                            </TabContent>
+                        </div>
+                    )}
+                    <div dangerouslySetInnerHTML={{ __html: after }} />
+                </div>
             </div>
         </section>
     );

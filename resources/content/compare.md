@@ -1,8 +1,8 @@
 Split/Second has three community servers. This compares what each one did when we checked them on 5 December 2026; the other two projects may have changed since.
 
 - **splitsecpclive** (this server): self-hostable, written in Rust; checked from its source and this deployment.
-- **Split/Second: Revised:** tested live with unmodified games; its server source is not published.
-- **Back on Air:** a game patch and a Python server; checked from its source and its live server.
+- **[Split/Second: Revised](https://splitsecond.dev):** tested live with unmodified games; its server source is not published.
+- **[Back on Air](https://github.com/xenophobentx/back-on-air):** a game patch and a Python server; checked from its source and its live server.
 
 | | splitsecpclive | Split/Second: Revised | Back on Air |
 |---|---|---|---|
@@ -16,13 +16,13 @@ Split/Second has three community servers. This compares what each one did when w
 | Private lobbies | ✅ Create, invite and accept. | ✅ Create, invite and accept. | ❌ Not usable. |
 | Starting a public race | ⚠️ Not yet confirmed; public races seem to need 3 players. | ⚠️ Not tested; a lobby of 2 kept waiting. | ✅ Tested with 3 players. |
 | Private races | ✅ Two players, on one network and between networks. | ✅ Two players. | ❌ Not usable. |
-| Race results | ✅ Results for every player, DNF included. | ✅ Full results, with AI cars filling the grid. | ✅ Races finish; results are kept by the game. |
+| Race results | ✅ Shown by the game. | ✅ Shown by the game. | ✅ Shown by the game. |
 | Public statistics | ✅ The [statistics page](/statistics): live counts by mode and lobby type, capacity; no names. | ❌ None. | ✅ Players, games waiting and racing, uptime, daily and 30-day counts; no names. |
 | Match history and replays | ✅ The [match history](/matches): mode, track, players and cars, and a timeline of each race. | ❌ None. | ❌ None. |
 | Races between networks | ✅ The server carries race traffic for unmodified games, so no ports need opening. | ✅ Sign-in through a relay; races go directly between games. | ✅ A relay for patched games. |
 | Rate limits and abuse protection | ✅ Limits per address and connection. | ❓ Unknown. | ✅ Limits on traffic, connections, sign-ins and account creation. |
 | Moderation | ✅ Blocks, password resets that sign the game out. | ❓ Unknown. | Accounts can be deleted or disabled by the operator. |
-| Source code | ✅ [Public](https://github.com/splitsecpclive), MIT. | ❌ Not published (the website's is). | ✅ Public, MIT. |
+| Source code | ✅ [Public](https://github.com/splitsecpclive), MIT. | ❌ Not published (the website's is). | ✅ [Public](https://github.com/xenophobentx/back-on-air), MIT. |
 | Hosting your own | ✅ Rust and PostgreSQL, with a Docker image. | ❌ Not possible. | ✅ Python and SQLite, three UDP ports. |
-| What players need | The unmodified game and the [desktop app](https://github.com/splitsecpclive/desktop/releases/latest) (Windows, Linux). Games patched with Back on Air work too. | The unmodified game with a hosts file entry, or the Revised client. | The Back on Air patch (Windows, Linux and Steam Deck through Proton). |
+| What players need | See [How to connect](#connect) above. | The unmodified game with a hosts file entry, or the Revised client. | The Back on Air patch (Windows, Linux and Steam Deck through Proton). |
 | Status | Live: sign-in, lobbies, invitations, races, statistics and match history. | Alpha. | Live since 11 November 2026, version 1.0.6. |
