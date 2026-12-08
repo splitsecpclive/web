@@ -2,12 +2,14 @@ use std::sync::{Arc, OnceLock};
 
 use laravel::config::mail::MailerConfig;
 use laravel::foundation::ApplicationBuilder;
-use laravel::{Application, inertia, model};
+use laravel::{Application, inertia};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
-use crate::models::User;
+use crate::models::Users;
 use crate::routes;
+use crate::session_store::EncryptedDatabaseStore;
 use crate::smtp::{SmtpConfig, SmtpTransport};
+use crate::social::Discord;
 
 pub fn configure() -> ApplicationBuilder {
     // Read with the rest of the configuration, which sees `.env` too, and used
@@ -26,6 +28,11 @@ pub fn configure() -> ApplicationBuilder {
             config.mail.add_mailer("smtp", MailerConfig::custom("smtp"));
         })
         .with_services(|app| {
+            // Off until DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET are set: its routes answer 404.
+            app.social().extend("discord", |_config| Discord);
+            // SESSION_DRIVER=encrypted-database: the database store with IP and browser encrypted.
+            app.sessions()
+                .extend("encrypted-database", |_app| async { Ok(EncryptedDatabaseStore) });
             app.mail().extend("smtp", async |app, _mailer| {
                 SmtpTransport::new(app.config().section::<SmtpConfig>())
             });
@@ -33,7 +40,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(laravel::db::migrations!("database/migrations"))
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
-            auth.session::<model::Users<User>>();
+            auth.session::<Users>();
         })
         .with_routing(|routing, _| {
             routing

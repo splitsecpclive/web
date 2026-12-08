@@ -52,7 +52,10 @@ async fn once_on_the_password_alone_does_not_sign_in(app: Application) -> larave
 
     let signed_in = app
         .post("/login")
-        .form([("email", user.email.as_str()), ("password", "password")])
+        .form([
+            ("login", user.email.as_deref().unwrap().as_str()),
+            ("password", "password"),
+        ])
         .await;
     signed_in.assert_redirect_to("/two-factor").assert_guest();
 
@@ -86,8 +89,10 @@ async fn a_recovery_code_works_once(app: Application) -> laravel::Result<()> {
         .await?;
 
     let sign_in = || {
-        app.post("/login")
-            .form([("email", user.email.as_str()), ("password", "password")])
+        app.post("/login").form([
+            ("login", user.email.as_deref().unwrap().as_str()),
+            ("password", "password"),
+        ])
     };
     let pending = sign_in().await;
     app.post("/two-factor")

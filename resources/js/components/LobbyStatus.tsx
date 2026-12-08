@@ -45,13 +45,11 @@ export default function LobbyStatus({ initial }: { initial: Now | null }) {
                 <Tile icon={<Users size={14} aria-hidden />} label="In lobbies">
                     {now.lobbyPlayers}
                 </Tile>
-            </Row>
-            <Row className="g-2 mt-1 text-center">
                 {MODES.map((mode) => {
                     const counts = now.modes[mode.key];
                     return (
-                        <Col xs="12" sm="4" key={mode.key}>
-                            <Card className="h-100" style={{ borderTop: `3px solid ${mode.color}` }}>
+                        <Col xs="12" sm="4" lg="2" key={mode.key}>
+                            <Card className="h-100">
                                 <CardBody className="py-2 px-3">
                                     <div className="d-flex align-items-center justify-content-center gap-2 mb-1">
                                         <img src={mode.icon} alt="" height={28} />
@@ -72,10 +70,10 @@ export default function LobbyStatus({ initial }: { initial: Now | null }) {
     );
 }
 
-/** A count as one of the statistics page's cards, sized for the narrow homepage column. */
+/** A count as one of the statistics page's cards: a third of a row, a sixth from `lg` up, beside the modes. */
 function Tile({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
     return (
-        <Col xs="4">
+        <Col xs="4" lg="2">
             <Card className="h-100">
                 <CardBody className="py-2 px-3">
                     <div className="small text-secondary d-flex align-items-center justify-content-center gap-1">

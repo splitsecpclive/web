@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Clock, MapPin, Trophy, Users } from 'lucide-react';
+import { Clock, Download, FolderOpen, MapPin, Trophy, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Card, CardBody, Table } from 'reactstrap';
 
@@ -60,6 +60,12 @@ export default function Matches({ matches }: { matches: Match[] }) {
             <p className="text-secondary">
                 Recent races started on this server. Map, mode and cars are read from the race traffic the server
                 relays; no player addresses are ever shown.
+            </p>
+            <p>
+                <Link href="/replays/player" className="d-inline-flex align-items-center gap-1">
+                    <FolderOpen size={16} aria-hidden />
+                    Play a downloaded replay file
+                </Link>
             </p>
             <Card>
                 <CardBody className="p-0">
@@ -128,7 +134,18 @@ export default function Matches({ matches }: { matches: Match[] }) {
                                     <td className="text-nowrap">{match.host}</td>
                                     <td className="text-nowrap">
                                         {match.hasReplay ? (
-                                            <Link href={`/matches/${match.id}`}>Watch</Link>
+                                            <span className="d-inline-flex align-items-center gap-3">
+                                                <Link href={`/matches/${match.id}`}>Watch</Link>
+                                                <a
+                                                    href={`/matches/${match.id}/replay.json`}
+                                                    download
+                                                    className="d-inline-flex align-items-center gap-1"
+                                                    aria-label={`Download the replay of match ${match.id}`}
+                                                >
+                                                    <Download size={14} aria-hidden />
+                                                    Download
+                                                </a>
+                                            </span>
                                         ) : (
                                             <span className="text-secondary small">No replay</span>
                                         )}
@@ -140,8 +157,8 @@ export default function Matches({ matches }: { matches: Match[] }) {
                 </CardBody>
             </Card>
             <p className="small text-secondary mt-3 mb-0">
-                The latest {matches.length} matches. Replays are stored privately; the viewer only receives decoded car
-                frames.
+                The latest {matches.length} matches. Replays are stored privately; the viewer and the downloads only
+                hold decoded car frames and race events, never the raw race traffic.
             </p>
         </Layout>
     );

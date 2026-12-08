@@ -1,5 +1,6 @@
 mod support;
 
+use app::models::User;
 use laravel::testing::prelude::*;
 use support::*;
 
@@ -15,11 +16,74 @@ async fn a_user_can_register(app: Application) -> laravel::Result<()> {
             ("name", "Racer"),
             ("email", "racer@example.com"),
             ("password", "a long enough password"),
-            ("password_confirmation", "a long enough password"),
         ])
         .await
         .assert_redirect_to("/dashboard")
         .assert_authenticated();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_user_can_register_without_an_email(app: Application) -> laravel::Result<()> {
+    app.post("/register")
+        .form([
+            ("name", "No Mail"),
+            ("email", ""),
+            ("password", "a long enough password"),
+        ])
+        .await
+        .assert_redirect_to("/dashboard")
+        .assert_authenticated();
+
+    let user = User::query().filter(User::name.eq("No Mail")).first().await?.unwrap();
+    assert_eq!(user.email, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_username_is_taken_in_any_case(app: Application) -> laravel::Result<()> {
+    User::factory().state(|user, _| user.name("Racer")).create().await?;
+
+    app.post("/register")
+        .form([("name", "rACER"), ("password", "a long enough password")])
+        .await
+        .assert_invalid(&["name"])
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_username_cannot_look_like_an_email(app: Application) -> laravel::Result<()> {
+    app.post("/register")
+        .form([("name", "racer@example.com"), ("password", "a long enough password")])
+        .await
+        .assert_invalid(&["name"])
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn users_sign_in_by_username_in_any_case_or_by_email(app: Application) -> laravel::Result<()> {
+    let user = User::factory().state(|user, _| user.name("Racer")).create().await?;
+
+    for login in ["Racer", "racer", user.email.as_deref().unwrap().as_str()] {
+        app.post("/login")
+            .form([("login", login), ("password", "password")])
+            .await
+            .assert_redirect_to("/dashboard")
+            .assert_authenticated();
+        app.post("/logout").acting_as(&user).await;
+    }
+
+    app.post("/login")
+        .form([("login", "Racer"), ("password", "wrong")])
+        .await
+        .assert_invalid(&["login"])
+        .assert_guest();
 
     Ok(())
 }
@@ -196,4 +260,9 @@ async fn a_back_on_air_account_elsewhere_can_be_reserved(app: Application) -> la
     assert_eq!(claim("Tester-ABC", password).await, Some(user.id as i64));
 
     Ok(())
+}
+
+#[laravel::test]
+async fn the_terms_and_privacy_page_is_public(app: Application) {
+    app.get("/legal").await.assert_ok().assert_inertia().component("Legal");
 }

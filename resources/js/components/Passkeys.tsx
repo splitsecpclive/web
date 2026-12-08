@@ -13,7 +13,8 @@ export interface Passkey {
     created: string;
 }
 
-export default function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
+/** `hasPassword` is false for an account made through Discord or Steam, which confirms changes without one. */
+export default function Passkeys({ passkeys, hasPassword }: { passkeys: Passkey[]; hasPassword: boolean }) {
     const { errors } = usePage<{ errors: { name?: string; password?: string } }>().props;
     const [problem, setProblem] = useState<string>();
 
@@ -22,7 +23,7 @@ export default function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
         const element = event.currentTarget;
         const form = new FormData(element);
         const name = form.get('name');
-        const password = form.get('password');
+        const password = form.get('password') ?? '';
         if (typeof name !== 'string' || typeof password !== 'string') {
             return;
         }
@@ -41,6 +42,7 @@ export default function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
         <Section title="Passkeys" icon={<Fingerprint size={20} aria-hidden />}>
             <p className="small text-secondary">
                 Sign in to the website with your device, password manager or security key instead of a password.
+                Optional, but recommended: a passkey cannot be phished or guessed.
             </p>
             <ListGroup flush className="mb-3">
                 {passkeys.map((passkey) => (
@@ -52,14 +54,16 @@ export default function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
                             {({ errors: failed, processing }) => (
                                 <>
                                     <input type="hidden" name="id" value={passkey.id} />
-                                    <Field
-                                        label={`Website password, to remove ${passkey.name}`}
-                                        name="password"
-                                        type="password"
-                                        autoComplete="current-password"
-                                        required
-                                        error={failed.password}
-                                    />
+                                    {hasPassword && (
+                                        <Field
+                                            label={`Website password, to remove ${passkey.name}`}
+                                            name="password"
+                                            type="password"
+                                            autoComplete="current-password"
+                                            required
+                                            error={failed.password}
+                                        />
+                                    )}
                                     <SubmitButton size="sm" outline color="danger" disabled={processing}>
                                         <Trash2 size={14} aria-hidden />
                                         Remove
@@ -73,13 +77,15 @@ export default function Passkeys({ passkeys }: { passkeys: Passkey[] }) {
             {passkeysSupported() ? (
                 <form onSubmit={(event) => void add(event)}>
                     <Field label="Name for the new passkey" name="name" maxLength={60} required />
-                    <Field
-                        label="Website password"
-                        name="password"
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                    />
+                    {hasPassword && (
+                        <Field
+                            label="Website password"
+                            name="password"
+                            type="password"
+                            autoComplete="current-password"
+                            required
+                        />
+                    )}
                     {failure && (
                         <Alert color="danger" fade={false}>
                             {failure}

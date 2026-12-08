@@ -1,5 +1,6 @@
 # Rust
 /target
+/target-*
 
 # Node and Vite
 /node_modules

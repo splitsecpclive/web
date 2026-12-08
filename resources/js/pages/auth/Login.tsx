@@ -3,11 +3,12 @@ import { Fingerprint, LogIn } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Button, FormGroup, Input, Label } from 'reactstrap';
 
+import ExternalSignIn from '../../components/ExternalSignIn';
 import Layout, { Field, SubmitButton } from '../../components/Layout';
 import { get, passkeysSupported } from '../../lib/passkeys';
 
 export default function Login() {
-    const { errors: failed } = usePage<{ errors: { email?: string } }>().props;
+    const { errors: failed } = usePage<{ errors: { login?: string } }>().props;
     const [problem, setProblem] = useState<string>();
 
     const withPasskey = async () => {
@@ -25,12 +26,12 @@ export default function Login() {
                 {({ errors, processing }) => (
                     <>
                         <Field
-                            label="Email"
-                            name="email"
-                            type="email"
+                            label="Username or email"
+                            name="login"
                             autoComplete="username"
+                            autoCapitalize="none"
                             required
-                            error={errors.email}
+                            error={errors.login}
                         />
                         <Field
                             label="Website password"
@@ -53,11 +54,12 @@ export default function Login() {
                     </>
                 )}
             </Form>
+            <ExternalSignIn verb="Sign in" className="mt-3" />
             {passkeysSupported() && (
                 <>
-                    {(problem ?? failed.email) && (
+                    {(problem ?? failed.login) && (
                         <Alert color="danger" fade={false} className="mt-3">
-                            {problem ?? failed.email}
+                            {problem ?? failed.login}
                         </Alert>
                     )}
                     <Button

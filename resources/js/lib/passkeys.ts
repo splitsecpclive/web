@@ -30,10 +30,13 @@ export async function create(password: string): Promise<string> {
     return JSON.stringify((credential as PublicKeyCredential).toJSON());
 }
 
-/** Signs a challenge with a passkey the person picks. */
-export async function get(): Promise<string> {
+/**
+ * Signs a challenge with a passkey the person picks: to sign in, or, from `/confirm/passkey/options`,
+ * to confirm a sensitive change while signed in.
+ */
+export async function get(from = '/login/passkey/options'): Promise<string> {
     const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
-        await options<PublicKeyCredentialRequestOptionsJSON>('/login/passkey/options', {}),
+        await options<PublicKeyCredentialRequestOptionsJSON>(from, {}),
     );
     const credential = await navigator.credentials.get({ publicKey });
     return JSON.stringify((credential as PublicKeyCredential).toJSON());

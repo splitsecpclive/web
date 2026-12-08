@@ -1,3 +1,7 @@
+1. Connect your game to the server in one of the ways below.
+2. Start the game and sign in. No account yet? The game offers to make one.
+3. Optional: [create a website account](https://splitsecpclive.went.tf/register) to reset a forgotten game password or block players.
+
 ## Desktop app
 
 A tray app that connects your unmodified game to the server, and reconnects when your network changes. It starts with your computer, which its menu can switch off. The builds are unsigned, so Windows may warn.

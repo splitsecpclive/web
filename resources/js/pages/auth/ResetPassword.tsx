@@ -27,13 +27,6 @@ export default function ResetPassword({ token, email }: { token: string; email: 
                             required
                             error={errors.password}
                         />
-                        <Field
-                            label="Repeat it"
-                            name="password_confirmation"
-                            type="password"
-                            autoComplete="new-password"
-                            required
-                        />
                         <SubmitButton disabled={processing}>
                             <Save size={16} aria-hidden />
                             Save password

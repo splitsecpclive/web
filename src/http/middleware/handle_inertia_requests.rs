@@ -7,6 +7,10 @@ impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         Ok(props! {
             name => laravel::config().app.name.clone(),
+            // APP_URL, for links in content written against the published site.
+            url => laravel::config().app.url.trim_end_matches('/').to_string(),
+            // For the navigation bar on every page.
+            signedIn => request.authenticated().await?,
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             // A game password to show once, right after it was made.
             gamePassword => request.session().ok().and_then(|session| {

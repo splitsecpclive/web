@@ -33,8 +33,8 @@ struct Settings {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct CurrentPassword {
-    #[validate(required, current_password)]
-    password: String,
+    /// Checked by [`confirm_password`](crate::http::handlers::auth::confirm_password), which needs none for an account without one.
+    password: Option<String>,
 }
 
 #[laravel::input]
@@ -127,6 +127,23 @@ fn recovery_code() -> String {
     format!("{}-{}", &code[..5], &code[5..])
 }
 
+/// Whether the user has two-factor sign-in on, so a code can confirm a sensitive change.
+pub async fn enabled(user_id: i64) -> laravel::Result<bool> {
+    Ok(settings(user_id).await?.totp_enabled)
+}
+
+/// Accepts an authenticator or recovery code to confirm a sensitive change; false if two-factor
+/// sign-in is off or the code is wrong.
+pub async fn accepts(user: &User, code: &str) -> laravel::Result<bool> {
+    let user_id = user.id as i64;
+    let settings = settings(user_id).await?;
+    let (true, Some(secret)) = (settings.totp_enabled, settings.totp_secret.as_deref()) else {
+        return Ok(false);
+    };
+    let totp = authenticator(secret, &user.name)?;
+    Ok(use_code(user_id, &totp, code).await? || use_recovery_code(user_id, &settings.totp_recovery, code).await?)
+}
+
 /// Called by sign-in once the password is right: true if a code is needed first.
 pub async fn challenge_needed(session: &Session, user: &User, remember: bool) -> laravel::Result<bool> {
     let user_id = user.id as i64;
@@ -169,7 +186,7 @@ pub async fn challenge(auth: Auth<User>, session: Session, form: ValidRequest<Ch
     let Some(secret) = settings.totp_secret.as_deref() else {
         return Ok(Redirect::to("/login"));
     };
-    let totp = authenticator(secret, &user.email)?;
+    let totp = authenticator(secret, &user.name)?;
     if !use_code(user_id, &totp, &form.code).await?
         && !use_recovery_code(user_id, &settings.totp_recovery, &form.code).await?
     {
@@ -191,7 +208,7 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
     // The secret is only shown while it is being set up.
     let setup = match settings.totp_secret.as_deref() {
         Some(secret) if !settings.totp_enabled => {
-            let totp = authenticator(secret, &user.email)?;
+            let totp = authenticator(secret, &user.name)?;
             Some(serde_json::json!({
                 "secret": totp.secret().to_base32(),
                 "qr": totp.to_qr_base64().map_err(std::io::Error::other)?,
@@ -208,6 +225,11 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
         "Security",
         props! {
             passkeys,
+            // Accounts made through Discord or Steam have none until their owner sets one.
+            hasPassword => user.password.is_some(),
+            // Typed again to delete the account.
+            username => user.name.clone(),
+            confirmWith => crate::http::handlers::account::confirm_with(&user).await?,
             enabled => settings.totp_enabled,
             setup,
             codesLeft => codes_left,
@@ -216,7 +238,12 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
     ))
 }
 
-pub async fn start(user: Authenticated<User>, _form: ValidRequest<CurrentPassword>) -> laravel::Result<Redirect> {
+pub async fn start(
+    user: Authenticated<User>,
+    auth: Auth<User>,
+    form: ValidRequest<CurrentPassword>,
+) -> laravel::Result<Redirect> {
+    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
     let user_id = user.id as i64;
     let secret = crypt::encrypt_string(&Secret::generate().to_base32())?;
     db::query!("UPDATE users SET totp_secret = {secret} WHERE id = {user_id} AND NOT totp_enabled")
@@ -237,7 +264,7 @@ pub async fn confirm(user: Authenticated<User>, form: ValidRequest<Confirm>) -> 
     let Some(secret) = settings.totp_secret.as_deref().filter(|_| !settings.totp_enabled) else {
         return Ok(redirect!(show));
     };
-    if !use_code(user_id, &authenticator(secret, &user.email)?, &form.code).await? {
+    if !use_code(user_id, &authenticator(secret, &user.name)?, &form.code).await? {
         invalid!(code => "That code is not right.");
     }
 
@@ -254,7 +281,12 @@ pub async fn confirm(user: Authenticated<User>, form: ValidRequest<Confirm>) -> 
         .with("recovery_codes", codes.join(" ")))
 }
 
-pub async fn disable(user: Authenticated<User>, _form: ValidRequest<CurrentPassword>) -> laravel::Result<Redirect> {
+pub async fn disable(
+    user: Authenticated<User>,
+    auth: Auth<User>,
+    form: ValidRequest<CurrentPassword>,
+) -> laravel::Result<Redirect> {
+    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
     let user_id = user.id as i64;
     db::query!("UPDATE users SET totp_secret = NULL, totp_enabled = false, totp_recovery = '' WHERE id = {user_id}")
         .update()

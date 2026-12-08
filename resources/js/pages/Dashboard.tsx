@@ -1,8 +1,26 @@
 import { Form, Link, usePage } from '@inertiajs/react';
-import { Ban, Gamepad2, KeyRound, Link2, LogOut, Plus, RefreshCw, ShieldCheck, Unlink, Users } from 'lucide-react';
-import { Alert, ListGroup, ListGroupItem } from 'reactstrap';
+import {
+    Ban,
+    Gamepad2,
+    KeyRound,
+    Link2,
+    LogOut,
+    Plus,
+    RefreshCw,
+    ShieldCheck,
+    Trash2,
+    Unlink,
+    Users,
+} from 'lucide-react';
+import { useState } from 'react';
+import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
 
+import { siDiscord } from 'simple-icons';
+
+import BrandIcon from '../components/BrandIcon';
 import ClaimByKeyFile from '../components/ClaimByKeyFile';
+import ConfirmIdentity from '../components/ConfirmIdentity';
+import type { ConfirmWith } from '../components/ConfirmIdentity';
 import Layout, { Field, Section, SubmitButton } from '../components/Layout';
 
 interface Account {
@@ -23,13 +41,30 @@ interface Props {
     steamId: string | null;
     steamName: string | null;
     steamAvatar: string | null;
+    discordId: string | null;
+    discordName: string | null;
+    discordAvatar: string | null;
     backOnAir: boolean;
+    confirmWith: ConfirmWith;
 }
 
 const row = 'd-flex flex-wrap align-items-center justify-content-between gap-2';
 const iconButton = 'd-inline-flex align-items-center gap-2';
 
-export default function Dashboard({ accounts, blocks, steamId, steamName, steamAvatar, backOnAir }: Props) {
+export default function Dashboard({
+    accounts,
+    blocks,
+    steamId,
+    steamName,
+    steamAvatar,
+    discordId,
+    discordName,
+    discordAvatar,
+    backOnAir,
+    confirmWith,
+}: Props) {
+    // The game account whose deletion is being confirmed.
+    const [deleting, setDeleting] = useState<number | null>(null);
     const { gamePassword } = usePage<{ gamePassword?: { account: string; password: string } | null }>().props;
 
     return (
@@ -58,13 +93,55 @@ export default function Dashboard({ accounts, blocks, steamId, steamName, steamA
                     {accounts.map((account) => (
                         <ListGroupItem key={account.pid} className={`${row} px-0`}>
                             <span>{account.username}</span>
-                            <Form action="/game-accounts/password" method="post">
-                                <input type="hidden" name="pid" value={account.pid} />
-                                <SubmitButton size="sm" outline color="secondary">
-                                    <RefreshCw size={14} aria-hidden />
-                                    New game password
-                                </SubmitButton>
-                            </Form>
+                            <span className="d-flex flex-wrap gap-2">
+                                <Form action="/game-accounts/password" method="post">
+                                    <input type="hidden" name="pid" value={account.pid} />
+                                    <SubmitButton size="sm" outline color="secondary">
+                                        <RefreshCw size={14} aria-hidden />
+                                        New game password
+                                    </SubmitButton>
+                                </Form>
+                                <Button
+                                    size="sm"
+                                    outline
+                                    color="danger"
+                                    className={iconButton}
+                                    aria-expanded={deleting === account.pid}
+                                    onClick={() => setDeleting(deleting === account.pid ? null : account.pid)}
+                                >
+                                    <Trash2 size={14} aria-hidden />
+                                    Delete
+                                </Button>
+                            </span>
+                            {deleting === account.pid && (
+                                <Form
+                                    action="/game-accounts/delete"
+                                    method="post"
+                                    className="w-100 mt-2"
+                                    onSuccess={() => setDeleting(null)}
+                                >
+                                    {({ errors, processing }) => (
+                                        <>
+                                            <input type="hidden" name="pid" value={account.pid} />
+                                            <p className="small text-secondary">
+                                                <strong>{account.username}</strong> is renamed to{' '}
+                                                <em>Deleted #{account.pid}</em> and locked at once: nobody can sign in
+                                                with it again, its blocks are removed, and its matches stay in the
+                                                public history under the new name. This cannot be undone.
+                                            </p>
+                                            <ConfirmIdentity
+                                                confirmWith={confirmWith}
+                                                errors={errors}
+                                                disabled={processing}
+                                            />
+                                            <SubmitButton size="sm" color="danger" disabled={processing}>
+                                                <Trash2 size={14} aria-hidden />
+                                                Delete {account.username}
+                                            </SubmitButton>
+                                        </>
+                                    )}
+                                </Form>
+                            )}
                         </ListGroupItem>
                     ))}
                 </ListGroup>
@@ -110,6 +187,37 @@ export default function Dashboard({ accounts, blocks, steamId, steamName, steamA
                         </>
                     )}
                 </Form>
+            </Section>
+
+            <Section title="Discord" icon={<BrandIcon icon={siDiscord} size={20} />}>
+                <p className="small text-secondary">
+                    Sign in to the website with your Discord account. Only its ID, username and picture are kept.
+                </p>
+                {discordId ? (
+                    <div className={row}>
+                        <span className="d-inline-flex align-items-center gap-2">
+                            {discordAvatar && (
+                                <img src={discordAvatar} alt="" width={40} height={40} className="rounded" />
+                            )}
+                            {discordName ?? `Discord ID ${discordId}`}
+                        </span>
+                        <Link
+                            href="/discord/unlink"
+                            method="post"
+                            as="button"
+                            className={`btn btn-sm btn-outline-secondary ${iconButton}`}
+                        >
+                            <Unlink size={14} aria-hidden />
+                            Unlink
+                        </Link>
+                    </div>
+                ) : (
+                    // A full page load: it leaves for Discord.
+                    <a href="/auth/discord/redirect" className={`btn btn-outline-light ${iconButton}`}>
+                        <Link2 size={16} aria-hidden />
+                        Link your Discord account
+                    </a>
+                )}
             </Section>
 
             <Section title="Link a Back on Air account" icon={<KeyRound size={20} aria-hidden />}>

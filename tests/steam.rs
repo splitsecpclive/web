@@ -59,9 +59,8 @@ async fn link(app: &Application, user: &User, verdict: &'static str) -> laravel:
         .acting_as(user)
         .await
         .assert_redirect_to("/dashboard");
-    // The profile is read only once the link is made.
-    let linked = verdict == "is_valid:true" && steam_id_of(user).await?.is_some();
-    http.assert_sent_count(if linked { 2 } else { 1 });
+    // The profile is read once Steam confirms the sign-in: a guest's new account needs its name.
+    http.assert_sent_count(if verdict == "is_valid:true" { 2 } else { 1 });
     Ok(())
 }
 

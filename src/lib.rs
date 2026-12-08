@@ -7,11 +7,14 @@ pub mod game;
 pub mod game_api;
 pub mod http;
 pub mod listeners;
+pub mod mail;
 pub mod models;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
+pub mod session_store;
 pub mod smtp;
+pub mod social;
 pub mod testing;
 
 pub use app::{configure, create};

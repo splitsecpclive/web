@@ -1,5 +1,6 @@
 import { Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import type { Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import still1 from '../../video/race-still-1.webp';
 import still2 from '../../video/race-still-2.webp';
@@ -10,11 +11,22 @@ import audioWebm from '../../video/race-audio.webm';
 import mp4 from '../../video/race.mp4';
 import webm from '../../video/race.webm';
 
+/** What a page can do with the moving backdrop: its sound is switched from the page's own button. */
+export type BackdropHandle = { toggleMute: () => Promise<void> };
+
 /**
  * The page backdrop. The homepage plays the video and fades through the stills;
  * every other page uses a single static still so it stays quiet.
  */
-export default function Backdrop({ motion = true }: { motion?: boolean }) {
+export default function Backdrop({
+    motion = true,
+    handle,
+    onAudioChange,
+}: {
+    motion?: boolean;
+    handle?: Ref<BackdropHandle>;
+    onAudioChange?: (playing: boolean) => void;
+}) {
     if (!motion) {
         return (
             <div className="welcome-backdrop welcome-backdrop-static" aria-hidden>
@@ -22,14 +34,38 @@ export default function Backdrop({ motion = true }: { motion?: boolean }) {
             </div>
         );
     }
-    return <AnimatedBackdrop />;
+    return <AnimatedBackdrop handle={handle} onAudioChange={onAudioChange} />;
+}
+
+/** The sound switch for the moving backdrop, for the navigation bar. Hidden for people who ask for less motion. */
+export function MuteButton({ playing, onClick }: { playing: boolean; onClick: () => void }) {
+    const label = playing ? 'Mute background video' : 'Unmute background video';
+
+    return (
+        <button
+            type="button"
+            className="backdrop-mute"
+            onClick={onClick}
+            aria-pressed={playing}
+            aria-label={label}
+            title={label}
+        >
+            {playing ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}
+        </button>
+    );
 }
 
 /** A silent loop of a race, still for people who ask for less motion. */
 // Eight seconds each; `still-fade` in app.css counts on there being four.
 const stills = [still1, still2, still3, still4];
 
-function AnimatedBackdrop() {
+function AnimatedBackdrop({
+    handle,
+    onAudioChange,
+}: {
+    handle?: Ref<BackdropHandle>;
+    onAudioChange?: (playing: boolean) => void;
+}) {
     const video = useRef<HTMLVideoElement>(null);
     const audioVideo = useRef<HTMLVideoElement>(null);
     const [audioActive, setAudioActive] = useState(false);
@@ -62,6 +98,12 @@ function AnimatedBackdrop() {
             audio.muted = true;
         }
     };
+
+    useImperativeHandle(handle, () => ({ toggleMute }));
+
+    useEffect(() => {
+        onAudioChange?.(audioActive);
+    }, [audioActive, onAudioChange]);
 
     useEffect(() => {
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -106,16 +148,6 @@ function AnimatedBackdrop() {
                     <source src={audioMp4} type="video/mp4" />
                 </video>
             </div>
-            <button
-                type="button"
-                className="backdrop-mute"
-                onClick={toggleMute}
-                aria-pressed={audioActive}
-                aria-label={audioActive ? 'Mute background video' : 'Unmute background video'}
-                title={audioActive ? 'Mute background video' : 'Unmute background video'}
-            >
-                {audioActive ? <Volume2 size={20} aria-hidden /> : <VolumeX size={20} aria-hidden />}
-            </button>
         </>
     );
 }

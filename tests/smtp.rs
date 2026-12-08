@@ -55,13 +55,16 @@ fn app_with_smtp() -> Application {
 async fn reset_mail_goes_out_over_smtp(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     app.post("/forgot-password")
-        .form([("email", user.email.as_str())])
+        .form([("email", user.email.as_deref().unwrap().as_str())])
         .await
         .assert_redirect();
 
     let received = RECEIVED.get().unwrap().lock().unwrap();
     let received = received.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-    assert!(received.contains(&format!("RCPT TO:<{}>", user.email)), "{received}");
+    assert!(
+        received.contains(&format!("RCPT TO:<{}>", user.email.as_deref().unwrap().as_str())),
+        "{received}"
+    );
     assert!(received.contains("Subject: Reset your password"), "{received}");
 
     Ok(())

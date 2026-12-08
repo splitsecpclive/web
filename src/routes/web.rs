@@ -1,15 +1,26 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::PreventRequestForgery;
+use laravel::http::middleware::{PreventRequestForgery, ValidateSignature};
 use laravel::prelude::*;
 
-use crate::http::handlers::{auth, dashboard, matches, passkeys, replay, statistics, steam, two_factor, welcome};
+use crate::http::handlers::{
+    account, auth, dashboard, discord, legal, matches, passkeys, replay, statistics, steam, two_factor, welcome,
+};
+use crate::http::middleware::scheduled_for_deletion;
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
     route.get("/statistics", statistics::show);
+    route.get("/legal", legal::show);
     route.get("/statistics/events", statistics::events);
     route.get("/matches", matches::show);
     route.get("/matches/{id}", replay::show);
+    route.get("/matches/{id}/replay.json", replay::download);
+    route.get("/replays/player", replay::player);
+    // Sign a guest in, or link the account to the signed-in user.
+    route.get("/steam/redirect", steam::redirect);
+    route.get("/steam/callback", steam::callback);
+    route.get("/auth/discord/redirect", discord::redirect);
+    route.get("/auth/discord/callback", discord::callback);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/register", auth::show_register);
@@ -26,7 +37,16 @@ pub fn routes(route: &mut Router) {
         route.post("/reset-password", auth::reset_password);
     });
 
-    route.middleware(Authenticate).group(|route| {
+    // The link in the deletion email: keeps the account without signing in.
+    route
+        .get("/account/restore/{id}", account::restore)
+        .middleware(ValidateSignature);
+
+    route.middleware((Authenticate, scheduled_for_deletion)).group(|route| {
+        route.get("/account/scheduled", account::scheduled);
+        route.post("/account/keep", account::cancel);
+        route.post("/game-accounts/delete", account::delete_game_account);
+        route.post("/confirm/passkey/options", passkeys::confirm_options);
         route.post("/logout", auth::logout);
         route.get("/dashboard", dashboard::show);
         route.post("/game-accounts", dashboard::create);
@@ -34,10 +54,12 @@ pub fn routes(route: &mut Router) {
         route.post("/game-accounts/claim-key", dashboard::claim_by_key);
         route.post("/game-accounts/password", dashboard::reset_password);
         route.post("/blocks/lift", dashboard::unblock);
-        route.get("/steam/redirect", steam::redirect);
-        route.get("/steam/callback", steam::callback);
         route.post("/steam/unlink", steam::unlink);
+        route.post("/discord/unlink", discord::unlink);
         route.get("/security", two_factor::show);
+        route.post("/security/password", auth::set_password);
+        route.get("/account/data", account::data);
+        route.post("/account/delete", account::destroy);
         route.post("/passkeys/options", passkeys::registration_options);
         route.post("/passkeys", passkeys::register);
         route.post("/passkeys/remove", passkeys::remove);

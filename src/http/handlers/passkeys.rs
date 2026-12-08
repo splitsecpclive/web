@@ -17,13 +17,14 @@ use crate::models::User;
 
 const REGISTERING: &str = "passkey_registration";
 const SIGNING_IN: &str = "passkey_authentication";
+const CONFIRMING: &str = "passkey_confirmation";
 const MAX_PASSKEYS: usize = 10;
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct StartRegistration {
-    #[validate(required, current_password)]
-    password: String,
+    /// Checked by [`confirm_password`](crate::http::handlers::auth::confirm_password), which needs none for an account without one.
+    password: Option<String>,
 }
 
 #[laravel::input]
@@ -41,8 +42,8 @@ pub struct Register {
 pub struct Remove {
     #[validate(required)]
     id: i64,
-    #[validate(required, current_password)]
-    password: String,
+    /// Checked by [`confirm_password`](crate::http::handlers::auth::confirm_password).
+    password: Option<String>,
 }
 
 #[laravel::input]
@@ -117,9 +118,11 @@ async fn handle_of(user_id: i64) -> laravel::Result<Uuid> {
 
 pub async fn registration_options(
     user: Authenticated<User>,
+    auth: Auth<User>,
     session: Session,
-    _form: ValidRequest<StartRegistration>,
+    form: ValidRequest<StartRegistration>,
 ) -> laravel::Result<Response> {
+    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
     let user_id = user.id as i64;
     let existing = stored(user_id).await?;
     if existing.len() >= MAX_PASSKEYS {
@@ -127,7 +130,7 @@ pub async fn registration_options(
     }
     let known = existing.iter().map(|(_, key)| key.cred_id().clone()).collect();
     let (options, state) = webauthn()?
-        .start_passkey_registration(handle_of(user_id).await?, &user.email, &user.name, Some(known))
+        .start_passkey_registration(handle_of(user_id).await?, &user.name, &user.name, Some(known))
         .map_err(std::io::Error::other)?;
     session.put(REGISTERING, serde_json::to_string(&state)?);
     // Signing in asks for no account name, so the passkey has to remember it;
@@ -174,7 +177,12 @@ pub async fn register(
     Ok(redirect!(two_factor::show).with("status", "The passkey was added."))
 }
 
-pub async fn remove(user: Authenticated<User>, form: ValidRequest<Remove>) -> laravel::Result<Redirect> {
+pub async fn remove(
+    user: Authenticated<User>,
+    auth: Auth<User>,
+    form: ValidRequest<Remove>,
+) -> laravel::Result<Redirect> {
+    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
     let user_id = user.id as i64;
     let id = form.id;
     db::query!("DELETE FROM passkeys WHERE id = {id} AND user_id = {user_id}")
@@ -185,10 +193,36 @@ pub async fn remove(user: Authenticated<User>, form: ValidRequest<Remove>) -> la
 }
 
 pub async fn sign_in_options(session: Session) -> laravel::Result<Response> {
+    authentication_options(&session, SIGNING_IN)
+}
+
+/// A challenge for a signed-in user to confirm a sensitive change with a passkey.
+pub async fn confirm_options(session: Session) -> laravel::Result<Response> {
+    authentication_options(&session, CONFIRMING)
+}
+
+/// True if the answer to [`confirm_options`]' challenge is one of this user's passkeys. The
+/// challenge is used up either way.
+pub async fn confirms(session: &Session, user: &User, answer: &str) -> laravel::Result<bool> {
+    let Some(state) = session.pull::<String>(CONFIRMING) else {
+        return Ok(false);
+    };
+    Ok(verified(&state, answer).await?.is_some_and(|found| found.id == user.id))
+}
+
+/// Whether the user has any passkey to confirm with.
+pub async fn has_any(user_id: i64) -> laravel::Result<bool> {
+    let count = db::query!("SELECT count(*) FROM passkeys WHERE user_id = {user_id}")
+        .scalar::<i64>()
+        .await?;
+    Ok(count.unwrap_or(0) > 0)
+}
+
+fn authentication_options(session: &Session, key: &str) -> laravel::Result<Response> {
     let (options, state) = webauthn()?
         .start_discoverable_authentication()
         .map_err(std::io::Error::other)?;
-    session.put(SIGNING_IN, serde_json::to_string(&state)?);
+    session.put(key, serde_json::to_string(&state)?);
     // The method asks for the browser's autofill; we ask outright, from a button.
     let mut options = serde_json::to_value(options)?;
     if let Some(options) = options.as_object_mut() {
@@ -247,7 +281,7 @@ pub async fn sign_in(auth: Auth<User>, session: Session, form: ValidRequest<Sign
         None => None,
     };
     let Some(user) = user else {
-        invalid!(email => "That passkey did not sign you in.");
+        invalid!(login => "That passkey did not sign you in.");
     };
     rate_limit::clear(&key).await?;
     auth.login(&user).remember(form.remember).await?;

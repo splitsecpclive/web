@@ -1,25 +1,35 @@
 import { Link, usePage } from '@inertiajs/react';
-import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, Trophy, UserPlus } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Container, Nav, NavItem, NavLink, TabContent, TabPane } from 'reactstrap';
+import { CircleUser, LogIn, UserPlus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Col, Container, Nav, NavItem, NavLink, Row, TabContent, TabPane } from 'reactstrap';
 
 import compare from '../../content/compare.md';
 import connect from '../../content/connect.md';
-import Backdrop from '../components/Backdrop';
+import Backdrop, { MuteButton } from '../components/Backdrop';
+import type { BackdropHandle } from '../components/Backdrop';
 import Credit from '../components/Credit';
 import Disclaimer from '../components/Disclaimer';
 import LobbyStatus from '../components/LobbyStatus';
+import SiteNav from '../components/SiteNav';
 import type { Now } from '../lobby';
 
 export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now | null }) {
-    const { name } = usePage<{ name: string }>().props;
+    const { name, status } = usePage<{ name: string; status?: string | null }>().props;
+    const backdrop = useRef<BackdropHandle>(null);
+    const [playing, setPlaying] = useState(false);
 
     return (
         <div className="position-relative d-flex flex-column align-items-center min-vh-100 overflow-hidden bg-black">
-            <Backdrop />
+            <Backdrop handle={backdrop} onAudioChange={setPlaying} />
+            <SiteNav end={<MuteButton playing={playing} onClick={() => void backdrop.current?.toggleMute()} />} />
 
             {/* One Bootstrap container, so every card, the comparison table's included, is as wide as the rest. */}
             <Container className="position-relative py-3 my-auto">
+                {status && (
+                    <Alert color="success" fade={false} className="mb-3">
+                        {status}
+                    </Alert>
+                )}
                 <header className="card welcome-glass text-center mb-3">
                     <div className="card-body px-4">
                         <img src="/favicon.svg" alt="" width={72} height={72} className="mb-3" />
@@ -58,30 +68,6 @@ export default function Welcome({ signedIn, now }: { signedIn: boolean; now: Now
                                 </>
                             )}
                         </nav>
-                        <div className="d-flex flex-wrap justify-content-center gap-4 mt-3">
-                            <Link href="/statistics" className="d-inline-flex align-items-center gap-2">
-                                <ChartColumn size={16} aria-hidden />
-                                Statistics
-                            </Link>
-                            <Link href="/matches" className="d-inline-flex align-items-center gap-2">
-                                <Trophy size={16} aria-hidden />
-                                Match history
-                            </Link>
-                            <a
-                                href="https://github.com/splitsecpclive"
-                                className="d-inline-flex align-items-center gap-2"
-                            >
-                                <CodeXml size={16} aria-hidden />
-                                Project on GitHub
-                            </a>
-                            <a
-                                href="https://store.steampowered.com/app/297860/SplitSecond/"
-                                className="d-inline-flex align-items-center gap-2"
-                            >
-                                <ShoppingCart size={16} aria-hidden />
-                                The game on Steam
-                            </a>
-                        </div>
                     </div>
                 </header>
 
@@ -137,56 +123,111 @@ function likelyOs(): string | null {
     return null;
 }
 
-const CONNECT = splitOsPanels(connect);
+const PARTS = connect.split(/(?=<h2[\s>])/).filter((part) => part.trim() !== '');
+
+/** What connect.md says before its first `##` section: accounts, shown across the whole card. */
+const INTRO = PARTS[0]?.startsWith('<h2') ? '' : (PARTS[0] ?? '');
+
+/** connect.md's methods, one per `##` section, each with its OS blocks split out. */
+const METHODS = (INTRO ? PARTS.slice(1) : PARTS).map(splitOsPanels);
+
+/** The published site, which connect.md links to so the links work on GitHub too. */
+const PUBLISHED = 'https://splitsecpclive.went.tf';
+
+/** connect.md's links to the published site, pointed at this one (APP_URL). Only link targets: text naming the game server stays. */
+function onThisSite(html: string, url: string): string {
+    return html.replaceAll(`href="${PUBLISHED}`, `href="${url}`);
+}
+
+/** Every OS connect.md has a tab for, the first one shown until the browser says otherwise. */
+const OSES = METHODS.flatMap((method) => method.panels.map((panel) => panel.os));
 
 /** The ways to point an unmodified game at this server, written in Markdown so the README can link to them. */
 function Connect() {
-    const { before, panels, after } = CONNECT;
-    const [selected, setSelected] = useState(panels[0]?.os ?? '');
+    const { url } = usePage<{ url: string }>().props;
+    const [selected, setSelected] = useState(OSES[0] ?? '');
 
     // Only in the browser: the server-side render keeps the first tab.
     useEffect(() => {
         const os = likelyOs();
-        if (os && panels.some((panel) => panel.os === os)) {
+        if (os && OSES.includes(os)) {
             setSelected(os);
         }
-    }, [panels]);
+    }, []);
 
     return (
         <section id="connect" className="card welcome-glass">
             <div className="card-body px-4">
                 <h2 className="h5 text-center mb-3">How to connect</h2>
-                <div className="connect small">
-                    <div dangerouslySetInnerHTML={{ __html: before }} />
-                    {panels.length > 0 && (
-                        <div className="os-tabs">
-                            <Nav tabs>
-                                {panels.map((panel) => (
-                                    <NavItem key={panel.os}>
-                                        <NavLink
-                                            tag="button"
-                                            type="button"
-                                            active={selected === panel.os}
-                                            onClick={() => setSelected(panel.os)}
-                                        >
-                                            {panel.label}
-                                        </NavLink>
-                                    </NavItem>
-                                ))}
-                            </Nav>
-                            <TabContent activeTab={selected} className="os-panel">
-                                {panels.map((panel) => (
-                                    <TabPane key={panel.os} tabId={panel.os}>
-                                        <div dangerouslySetInnerHTML={{ __html: panel.html }} />
-                                    </TabPane>
-                                ))}
-                            </TabContent>
-                        </div>
-                    )}
-                    <div dangerouslySetInnerHTML={{ __html: after }} />
-                </div>
+                {INTRO && (
+                    <Row className="justify-content-center">
+                        <Col
+                            xs="12"
+                            md="8"
+                            lg="6"
+                            className="connect-intro small mb-3 margin-x-auto"
+                            dangerouslySetInnerHTML={{ __html: onThisSite(INTRO, url) }}
+                        />
+                    </Row>
+                )}
+                {/* One column per method from `lg` up, stacked below. */}
+                <Row className="connect small g-4">
+                    {METHODS.map((method, i) => (
+                        <Col key={i} xs="12" lg="4" className="connect-method">
+                            <div dangerouslySetInnerHTML={{ __html: onThisSite(method.before, url) }} />
+                            {method.panels.length > 0 && (
+                                <OsTabs
+                                    panels={method.panels.map((panel) => ({
+                                        ...panel,
+                                        html: onThisSite(panel.html, url),
+                                    }))}
+                                    selected={selected}
+                                    onSelect={setSelected}
+                                />
+                            )}
+                            <div dangerouslySetInnerHTML={{ __html: onThisSite(method.after, url) }} />
+                        </Col>
+                    ))}
+                </Row>
             </div>
         </section>
+    );
+}
+
+/** A method's per-OS blocks as tabs. */
+function OsTabs({
+    panels,
+    selected,
+    onSelect,
+}: {
+    panels: OsPanel[];
+    selected: string;
+    onSelect: (os: string) => void;
+}) {
+    return (
+        <div className="os-tabs">
+            <Nav tabs>
+                {panels.map((panel) => (
+                    <NavItem key={panel.os}>
+                        <NavLink
+                            tag="button"
+                            type="button"
+                            active={selected === panel.os}
+                            onClick={() => onSelect(panel.os)}
+                        >
+                            {panel.label}
+                        </NavLink>
+                    </NavItem>
+                ))}
+            </Nav>
+            <TabContent activeTab={selected} className="os-panel">
+                {panels.map((panel) => (
+                    <TabPane key={panel.os} tabId={panel.os}>
+                        <div dangerouslySetInnerHTML={{ __html: panel.html }} />
+                    </TabPane>
+                ))}
+            </TabContent>
+        </div>
     );
 }
 

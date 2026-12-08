@@ -1,15 +1,42 @@
 import inertia from '@inertiajs/vite';
 import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
-import { marked } from 'marked';
+import { Marked } from 'marked';
+import type { Tokens } from 'marked';
 import { defineConfig, lazyPlugins } from 'vite-plus';
+
+/** GitHub's heading anchor: lower case, punctuation dropped, spaces to hyphens ("Terms & Conditions" is `terms--conditions`). */
+export const slug = (text: string) =>
+    text
+        .toLowerCase()
+        .replace(/<[^>]*>/g, '')
+        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+        .trim()
+        .replace(/\s/g, '-');
+
+/** Markdown to HTML, every heading with an id to link to, numbered like GitHub's when one repeats. */
+export function markdownToHtml(source: string): string {
+    const seen = new Map<string, number>();
+    const marked = new Marked({
+        renderer: {
+            heading({ tokens, depth, text }: Tokens.Heading) {
+                const base = slug(text);
+                const count = seen.get(base) ?? 0;
+                seen.set(base, count + 1);
+                const id = count === 0 ? base : `${base}-${count}`;
+                return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
+            },
+        },
+    });
+    return marked.parse(source, { async: false });
+}
 
 /** Imports a Markdown file of ours as HTML, so that its text is written once. */
 const markdown = () => ({
     name: 'markdown',
     transform(source: string, id: string) {
         if (!id.endsWith('.md')) return null;
-        return { code: `export default ${JSON.stringify(marked.parse(source, { async: false }))};`, map: null };
+        return { code: `export default ${JSON.stringify(markdownToHtml(source))};`, map: null };
     },
 });
 

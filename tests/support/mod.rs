@@ -213,6 +213,9 @@ fn route(request: &Request) -> (u16, Value) {
         ("POST", ["api", "v1", "accounts", "claim"]) => claim(&request.body),
         ("POST", ["api", "v1", "accounts", "claim-key"]) => claim_by_tag(&request.body),
         ("POST", ["api", "v1", "accounts", pid, "password"]) => reset_password(pid, &request.body),
+        ("GET", ["api", "v1", "data"]) => data(&request.query),
+        ("POST", ["api", "v1", "accounts", "anonymize"]) => anonymize(&request.body, None),
+        ("POST", ["api", "v1", "accounts", pid, "anonymize"]) => anonymize(&request.body, pid.parse().ok()),
         ("GET", ["api", "v1", "blocks"]) => list_blocks(&request.query),
         ("POST", ["api", "v1", "blocks", "unblock"]) => unblock(&request.body),
         ("GET", ["api", "v1", "statistics"]) => (200, statistics()),
@@ -246,6 +249,49 @@ fn user_id(query: &str) -> Option<i64> {
         let (key, value) = pair.split_once('=')?;
         (key == "user_id").then(|| value.parse().ok()).flatten()
     })
+}
+
+/// As the game server's export: here only the accounts, which is what the tests look for.
+fn data(query: &str) -> (u16, Value) {
+    let Some(user_id) = user_id(query) else {
+        return (400, json!({ "error": "user_id is required" }));
+    };
+    let accounts: Vec<Value> = state()
+        .accounts
+        .iter()
+        .filter(|account| account.user_id == Some(user_id))
+        .map(|account| json!({ "pid": account.pid, "username": account.username }))
+        .collect();
+    (
+        200,
+        json!({ "accounts": accounts, "blocks": [], "matches": [], "daysPlayed": [] }),
+    )
+}
+
+/// As the game server: the user's accounts become `Deleted #<pid>`, unowned, and lose their blocks.
+fn anonymize(body: &[u8], only: Option<i32>) -> (u16, Value) {
+    let Some(user_id) = parse(body).and_then(|value| value["user_id"].as_i64()) else {
+        return (400, json!({ "error": "invalid JSON" }));
+    };
+    let mut state = state();
+    let mut pids = Vec::new();
+    for account in state
+        .accounts
+        .iter_mut()
+        .filter(|account| account.user_id == Some(user_id) && only.is_none_or(|pid| pid == account.pid))
+    {
+        account.username = format!("Deleted #{}", account.pid);
+        account.user_id = None;
+        account.key = vec![0; 16];
+        pids.push(account.pid);
+    }
+    state
+        .blocks
+        .retain(|(pid, blocked)| !pids.contains(pid) && !pids.contains(blocked));
+    if only.is_some() && pids.is_empty() {
+        return not_found();
+    }
+    (200, json!({ "anonymized": pids.len() }))
 }
 
 fn list_accounts(query: &str) -> (u16, Value) {

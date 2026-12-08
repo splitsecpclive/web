@@ -75,7 +75,11 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
             steamId => user.steam_id.clone(),
             steamName => user.steam_name.clone(),
             steamAvatar => user.steam_avatar.clone(),
+            discordId => user.discord_id.clone(),
+            discordName => user.discord_name.clone(),
+            discordAvatar => user.discord_avatar.clone(),
             backOnAir => back_on_air::server().is_some(),
+            confirmWith => crate::http::handlers::account::confirm_with(&user).await?,
         },
     ))
 }

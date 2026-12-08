@@ -6,6 +6,10 @@ import Layout, { Field, SubmitButton } from '../../components/Layout';
 export default function ForgotPassword() {
     return (
         <Layout title="Reset your website password">
+            <p>
+                Enter the email you gave when you signed up and we will send a reset link. An account made without an
+                email cannot be reset this way.
+            </p>
             <Form action="/forgot-password" method="post">
                 {({ errors, processing }) => (
                     <>

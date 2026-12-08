@@ -1,36 +1,47 @@
-import { Link, usePage } from '@inertiajs/react';
-import { CircleCheck } from 'lucide-react';
+import { usePage } from '@inertiajs/react';
+import { CircleCheck, Eye, EyeOff } from 'lucide-react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Alert, Button, Card, CardBody, CardTitle, Container, FormFeedback, FormGroup, Input, Label } from 'reactstrap';
+import {
+    Alert,
+    Button,
+    Card,
+    CardBody,
+    CardTitle,
+    Container,
+    FormFeedback,
+    FormGroup,
+    Input,
+    InputGroup,
+    Label,
+} from 'reactstrap';
 import type { ButtonProps, InputProps } from 'reactstrap';
 
 import Backdrop from './Backdrop';
 import Credit from './Credit';
 import Disclaimer from './Disclaimer';
+import SiteNav from './SiteNav';
 
 export default function Layout({
     title,
     children,
     wide = false,
+    heading = true,
 }: {
     title: string;
+    /** False when the page puts the title in its own place, such as inside a card. */
+    heading?: boolean;
     children: ReactNode;
     wide?: boolean;
 }) {
-    const { name, status } = usePage<{ name: string; status?: string | null }>().props;
+    const { status } = usePage<{ status?: string | null }>().props;
 
     return (
         <div className="position-relative d-flex flex-column min-vh-100 overflow-hidden bg-black">
             <Backdrop motion={false} />
+            <SiteNav />
             <Container tag="main" className={`page page-glass py-4 position-relative ${wide ? 'page-wide' : ''}`}>
-                <Link
-                    href="/"
-                    className="d-inline-flex align-items-center gap-2 mb-3 text-secondary text-decoration-none"
-                >
-                    <img src="/favicon.svg" alt="" width={24} height={24} />
-                    {name}
-                </Link>
-                <h1 className="h3 mb-4">{title}</h1>
+                {heading && <h1 className="h3 mb-4">{title}</h1>}
                 {status && (
                     <Alert color="success" fade={false} className="d-flex align-items-center gap-2">
                         <CircleCheck size={18} className="flex-shrink-0" aria-hidden />
@@ -59,14 +70,40 @@ export function Section({ title, icon, children }: { title: string; icon: ReactN
     );
 }
 
+/** A labelled input. A password gets a button that shows what was typed, instead of a second field to repeat it. */
 export function Field({ label, error, ...input }: InputProps & { label: string; name: string; error?: string }) {
     const id = `field-${input.name}-${label.replaceAll(/\W+/g, '-')}`;
+    const [shown, setShown] = useState(false);
 
+    if (input.type !== 'password') {
+        return (
+            <FormGroup>
+                <Label for={id}>{label}</Label>
+                <Input id={id} invalid={Boolean(error)} {...input} />
+                {error && <FormFeedback>{error}</FormFeedback>}
+            </FormGroup>
+        );
+    }
     return (
         <FormGroup>
             <Label for={id}>{label}</Label>
-            <Input id={id} invalid={Boolean(error)} {...input} />
-            {error && <FormFeedback>{error}</FormFeedback>}
+            {/* has-validation keeps the rounded corners right while the error shows. */}
+            <InputGroup className={error ? 'has-validation' : undefined}>
+                <Input id={id} invalid={Boolean(error)} {...input} type={shown ? 'text' : 'password'} />
+                <Button
+                    type="button"
+                    color="secondary"
+                    outline
+                    onClick={() => setShown(!shown)}
+                    aria-pressed={shown}
+                    aria-controls={id}
+                    aria-label={shown ? 'Hide password' : 'Show password'}
+                    title={shown ? 'Hide password' : 'Show password'}
+                >
+                    {shown ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+                </Button>
+                {error && <FormFeedback>{error}</FormFeedback>}
+            </InputGroup>
         </FormGroup>
     );
 }

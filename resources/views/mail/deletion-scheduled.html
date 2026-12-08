@@ -1,0 +1,21 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>Your account is scheduled for deletion</h1>
+    <p>
+        Hello {{ name }}, your account was deleted on {{ app_name }}. It will be removed for good on
+        {{ date }}: then your game accounts are renamed and locked, and everything else about you is erased.
+    </p>
+    <p>If you did not mean to delete it, you can keep it until then:</p>
+
+    {{ mail.button("Keep my account", url) }}
+
+    <p>Signing in again also lets you cancel the deletion.</p>
+{% endblock %}
+
+{% block subcopy %}
+    {% call mail.subcopy() %}
+        If the button does not work, open this address: {{ url }}
+    {% endcall %}
+{% endblock %}

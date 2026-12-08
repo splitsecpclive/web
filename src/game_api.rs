@@ -275,6 +275,28 @@ pub async fn unblock(user_id: i64, pid: i32, blocked_pid: i32) -> Result<(), Err
     Ok(())
 }
 
+/// The user deleted one game account: renamed to `Deleted #<pid>` and locked, as below.
+pub async fn anonymize_account(user_id: i64, pid: i32) -> Result<(), Error> {
+    let _: serde_json::Value = post(
+        &format!("/api/v1/accounts/{pid}/anonymize"),
+        &serde_json::json!({ "user_id": user_id }),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Everything the game server holds about a user's game accounts, for their data export.
+pub async fn data(user_id: i64) -> Result<serde_json::Value, Error> {
+    get(&format!("/api/v1/data?user_id={user_id}")).await
+}
+
+/// The user deleted their account: the game server renames their game accounts to `Deleted #<pid>`,
+/// locks them and drops their blocks, keeping the match history whole.
+pub async fn anonymize(user_id: i64) -> Result<(), Error> {
+    let _: serde_json::Value = post("/api/v1/accounts/anonymize", &serde_json::json!({ "user_id": user_id })).await?;
+    Ok(())
+}
+
 pub async fn statistics() -> Result<Statistics, Error> {
     get("/api/v1/statistics").await
 }

@@ -1,15 +1,14 @@
-//! Linking a Steam account through Steam's OpenID 2.0 sign-in, which proves the
-//! user's SteamID64. It does not sign anyone in to the website or the game.
+//! Signing in with Steam, or linking it to the signed-in user, through Steam's OpenID 2.0
+//! sign-in, which proves the user's SteamID64. It does not sign anyone in to the game.
 
 use std::collections::BTreeMap;
 
-use laravel::auth::Authenticated;
-use laravel::db;
+use laravel::auth::{Auth, Authenticated};
 use laravel::http::client;
 use laravel::prelude::*;
 use laravel::session::Session;
 
-use crate::http::handlers::dashboard;
+use crate::http::handlers::external::{self, Kind, Linked};
 use crate::models::User;
 
 const PROVIDER: &str = "https://steamcommunity.com/openid/login";
@@ -18,12 +17,24 @@ const ANY_USER: &str = "http://specs.openid.net/auth/2.0/identifier_select";
 const CLAIMED: &str = "https://steamcommunity.com/openid/id/";
 const STATE: &str = "steam_state";
 
-/// The name and picture on the public profile, which needs no API key. Either
-/// may be missing; the link stands without them.
-async fn profile(steam_id: &str) -> (Option<String>, Option<String>) {
+/// The public profile, which needs no API key. Any part may be missing; the link stands without it.
+struct Public {
+    /// The display name, which may be anything.
+    name: Option<String>,
+    avatar: Option<String>,
+    /// The custom profile URL's name (`steamcommunity.com/id/<name>`), the nearest thing to a
+    /// login name Steam shares: the login name itself is private.
+    custom_url: Option<String>,
+}
+
+async fn profile(steam_id: &str) -> Public {
     let url = format!("https://steamcommunity.com/profiles/{steam_id}?xml=1");
     let Ok(response) = client::get(url).await else {
-        return (None, None);
+        return Public {
+            name: None,
+            avatar: None,
+            custom_url: None,
+        };
     };
     let xml = response.text();
     let element = |name: &str| {
@@ -38,7 +49,12 @@ async fn profile(steam_id: &str) -> (Option<String>, Option<String>) {
             .and_then(|rest| rest.split_once('/'))
             .is_some_and(|(host, _)| host.ends_with(".steamstatic.com"))
     });
-    (name, avatar)
+    let custom_url = element("customURL");
+    Public {
+        name,
+        avatar,
+        custom_url,
+    }
 }
 
 /// What Steam sends back, with the "openid." prefixes.
@@ -116,40 +132,32 @@ async fn verified(answer: &Answer, state: &str) -> laravel::Result<Option<String
     Ok(valid.then(|| steam_id.to_string()))
 }
 
-pub async fn callback(user: Authenticated<User>, session: Session, request: Request) -> laravel::Result<Redirect> {
+pub async fn callback(auth: Auth<User>, session: Session, request: Request) -> laravel::Result<Redirect> {
+    let signed_in = auth.user().await?;
+    let back = if signed_in.is_some() { "/dashboard" } else { "/login" };
     let answer: Answer = serde_urlencoded::from_str(request.uri().query().unwrap_or_default()).unwrap_or_default();
     let state: Option<String> = session.pull(STATE);
-    let done = |message: &str| Ok(redirect!(dashboard::show).with("status", message.to_string()));
     let Some(state) = state.filter(|state| answer.get("state") == Some(state)) else {
-        return done("Steam was not linked: please try again.");
+        return Ok(Redirect::to(back).with("status", "Steam did not answer this sign-in: please try again."));
     };
     let Some(steam_id) = verified(&answer, &state).await? else {
-        return done("Steam was not linked: the sign-in could not be verified.");
+        return Ok(Redirect::to(back).with("status", "The Steam sign-in could not be verified."));
     };
 
-    let user_id = user.id as i64;
-    let linked = db::query!(
-        "UPDATE users SET steam_id = {steam_id} WHERE id = {user_id}
-         AND NOT EXISTS (SELECT 1 FROM users WHERE steam_id = {steam_id} AND id <> {user_id})"
-    )
-    .update()
-    .await?;
-    if linked == 0 {
-        return done("That Steam account is linked to another website account.");
+    let public = profile(&steam_id).await;
+    let linked = Linked {
+        kind: Kind::Steam,
+        id: steam_id,
+        username: public.custom_url.or_else(|| public.name.clone()),
+        display: public.name,
+        avatar: public.avatar,
+    };
+    match signed_in {
+        Some(user) => external::link(&user, linked).await,
+        None => external::sign_in(&auth, &session, linked).await,
     }
-    let (name, avatar) = profile(&steam_id).await;
-    db::query!("UPDATE users SET steam_name = {name}, steam_avatar = {avatar} WHERE id = {user_id}")
-        .update()
-        .await?;
-
-    done("Steam is linked.")
 }
 
 pub async fn unlink(user: Authenticated<User>) -> laravel::Result<Redirect> {
-    let user_id = user.id as i64;
-    db::query!("UPDATE users SET steam_id = NULL, steam_name = NULL, steam_avatar = NULL WHERE id = {user_id}")
-        .update()
-        .await?;
-
-    Ok(redirect!(dashboard::show).with("status", "Steam is unlinked."))
+    external::unlink(&user, Kind::Steam).await
 }
