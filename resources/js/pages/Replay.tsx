@@ -173,11 +173,7 @@ export default function Replay({ replay }: { replay: Replay }) {
 
     useEffect(() => {
         setPlaying(false);
-        setTime(
-            requestedTime === null
-                ? timelineStart
-                : Math.max(timelineStart, Math.min(timelineEnd, requestedTime)),
-        );
+        setTime(requestedTime === null ? timelineStart : Math.max(timelineStart, Math.min(timelineEnd, requestedTime)));
     }, [timelineStart, timelineEnd, requestedTime]);
 
     useEffect(() => {
