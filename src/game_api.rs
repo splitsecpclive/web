@@ -134,6 +134,10 @@ pub struct ReplayCar {
     /// Known to be an AI car.
     #[serde(default)]
     pub ai: bool,
+    /// An AI car's driver, as the games picked them, when the race recorded
+    /// what they were picked from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

@@ -168,14 +168,16 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
     }, [replay.cars]);
 
     // Who drove each car number. Only `driver` says so: each game sends its
-    // player's car and its AI cars alike, so the sender is not the driver.
+    // player's car and its AI cars alike, so the sender is not the driver. An
+    // AI car has its driver's name when the race kept what the games picked
+    // them from.
     const drivers = useMemo(() => {
         const names = new Map(replay.players.map((player) => [player.pid, player.name]));
         const map = new Map<number, string>();
         for (const car of replay.cars ?? []) {
             const name = car.driver === undefined ? undefined : names.get(car.driver);
             if (name) map.set(car.number, name);
-            else if (car.ai) map.set(car.number, `AI ${car.number}`);
+            else if (car.ai) map.set(car.number, car.name ?? `AI ${car.number}`);
         }
         return map;
     }, [replay.cars, replay.players]);

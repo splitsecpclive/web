@@ -72,6 +72,23 @@ describe('parseReplayFile', () => {
         ]);
     });
 
+    it("keeps an AI car's driver name when the file has one", () => {
+        const replay = parseReplayFile(
+            file({
+                cars: [
+                    { number: 2, object: 8, sender: 5000, ai: true, name: 'PATEL' },
+                    { number: 3, object: 9, sender: 5001, ai: true, name: '' },
+                    { number: 4, object: 10, sender: 5000, ai: true, name: 7 },
+                ],
+            }),
+        );
+        expect(replay.cars).toEqual([
+            { number: 2, object: 8, sender: 5000, ai: true, name: 'PATEL' },
+            { number: 3, object: 9, sender: 5001, ai: true },
+            { number: 4, object: 10, sender: 5000, ai: true },
+        ]);
+    });
+
     it('keeps only the fields the viewer uses', () => {
         const replay = parseReplayFile(
             file({

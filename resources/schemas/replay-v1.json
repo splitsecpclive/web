@@ -143,6 +143,11 @@
                     "ai": {
                         "type": "boolean",
                         "description": "True when the car is known to be an AI car; false also when that is not known."
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "An AI car's driver, as the game names them (for example `PATEL`). The games never send it: each picks the same drivers from the race's seed, the players' cars and the difficulty, and the server does the same. Absent for players' cars and for races recorded before the seed was kept."
                     }
                 }
             }

@@ -38,6 +38,8 @@ export interface ReplayCar {
     driver?: number;
     /** Known to be an AI car. */
     ai?: boolean;
+    /** An AI car's driver, as the games picked them. */
+    name?: string;
 }
 
 export interface Replay {
@@ -144,6 +146,7 @@ export function parseReplayFile(text: string): Replay {
             sender: number(car.sender, 'car'),
             ...(car.driver === undefined || car.driver === null ? {} : { driver: number(car.driver, 'car') }),
             ...(car.ai === true ? { ai: true } : {}),
+            ...(typeof car.name === 'string' && car.name !== '' ? { name: car.name.slice(0, 64) } : {}),
         };
     });
 
