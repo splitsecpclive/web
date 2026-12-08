@@ -1,15 +1,38 @@
 import { Link, usePage } from '@inertiajs/react';
-import { ChartColumn, CircleUser, CodeXml, LogIn, ShoppingCart, Trophy, UserPlus } from 'lucide-react';
+import {
+    ChartColumn,
+    CircleUser,
+    CodeXml,
+    LayoutDashboard,
+    LogIn,
+    LogOut,
+    ShieldCheck,
+    ShoppingCart,
+    Trophy,
+    UserPlus,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { Collapse, Nav, Navbar, NavbarToggler, NavItem, NavLink } from 'reactstrap';
+import {
+    Collapse,
+    DropdownItem,
+    DropdownMenu,
+    DropdownToggle,
+    Nav,
+    Navbar,
+    NavbarToggler,
+    NavItem,
+    NavLink,
+    UncontrolledDropdown,
+} from 'reactstrap';
 
 /**
  * The site's navigation, on every page. Below `lg` the links fold behind a toggler; `end` puts something of the
  * page's own (the homepage's unmute button) beside the toggler, so it stays reachable without opening the menu.
  */
 export default function SiteNav({ end }: { end?: ReactNode }) {
-    const { name, signedIn } = usePage<{ name: string; signedIn?: boolean }>().props;
+    const { name, signedIn, username } = usePage<{ name: string; signedIn?: boolean; username?: string | null }>()
+        .props;
     const [open, setOpen] = useState(false);
 
     return (
@@ -55,12 +78,7 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
                 </Nav>
                 <Nav navbar className="align-items-lg-center gap-lg-2 pb-2 pb-lg-0">
                     {signedIn ? (
-                        <NavItem>
-                            <NavLink tag={Link} href="/dashboard" className="d-flex align-items-center gap-2">
-                                <CircleUser size={16} aria-hidden />
-                                Account
-                            </NavLink>
-                        </NavItem>
+                        <UserMenu username={username ?? 'Account'} />
                     ) : (
                         <>
                             <NavItem>
@@ -83,5 +101,59 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
                 </Nav>
             </Collapse>
         </Navbar>
+    );
+}
+
+const userLinks = [
+    { href: '/dashboard', label: 'Account', icon: LayoutDashboard },
+    { href: '/security', label: 'Security', icon: ShieldCheck },
+] as const;
+
+/**
+ * The signed-in user's menu: a dropdown under their name on wide screens; in the folded menu on small ones, its
+ * links listed under the name, one tap away instead of two.
+ */
+function UserMenu({ username }: { username: string }) {
+    const signOut = (className: string) => (
+        <Link href="/logout" method="post" as="button" className={`${className} d-flex align-items-center gap-2`}>
+            <LogOut size={16} aria-hidden />
+            Sign out
+        </Link>
+    );
+
+    return (
+        <>
+            <UncontrolledDropdown nav inNavbar className="d-none d-lg-block">
+                <DropdownToggle nav caret className="d-flex align-items-center gap-2">
+                    <CircleUser size={16} aria-hidden />
+                    {username}
+                </DropdownToggle>
+                <DropdownMenu end dark>
+                    {userLinks.map(({ href, label, icon: Icon }) => (
+                        <DropdownItem key={href} tag={Link} href={href} className="d-flex align-items-center gap-2">
+                            <Icon size={16} aria-hidden />
+                            {label}
+                        </DropdownItem>
+                    ))}
+                    <DropdownItem divider />
+                    {signOut('dropdown-item')}
+                </DropdownMenu>
+            </UncontrolledDropdown>
+            <div className="d-lg-none border-top pt-2 mt-1">
+                <div className="navbar-text d-flex align-items-center gap-2 text-body-emphasis">
+                    <CircleUser size={16} aria-hidden />
+                    {username}
+                </div>
+                {userLinks.map(({ href, label, icon: Icon }) => (
+                    <NavItem key={href}>
+                        <NavLink tag={Link} href={href} className="d-flex align-items-center gap-2 ps-4">
+                            <Icon size={16} aria-hidden />
+                            {label}
+                        </NavLink>
+                    </NavItem>
+                ))}
+                <NavItem>{signOut('nav-link border-0 bg-transparent ps-4 w-100 text-start')}</NavItem>
+            </div>
+        </>
     );
 }

@@ -198,8 +198,8 @@
 }
 
 .connect code.language-bash::before {
-    content: "$ ";
-    opacity: .5;
+    content: '$ ';
+    opacity: 0.5;
 }
 
 .connect details {

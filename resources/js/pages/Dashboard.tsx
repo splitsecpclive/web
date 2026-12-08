@@ -1,17 +1,5 @@
 import { Form, Link, usePage } from '@inertiajs/react';
-import {
-    Ban,
-    Gamepad2,
-    KeyRound,
-    Link2,
-    LogOut,
-    Plus,
-    RefreshCw,
-    ShieldCheck,
-    Trash2,
-    Unlink,
-    Users,
-} from 'lucide-react';
+import { Ban, Gamepad2, KeyRound, Link2, Plus, RefreshCw, Trash2, Unlink, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
 
@@ -277,16 +265,6 @@ export default function Dashboard({
                     ))}
                 </ListGroup>
             </Section>
-
-            <Link href="/security" className={`d-flex align-items-center gap-2 mb-2`}>
-                <ShieldCheck size={16} aria-hidden />
-                Security
-            </Link>
-
-            <Link href="/logout" method="post" as="button" className={`btn btn-link px-0 ${iconButton}`}>
-                <LogOut size={16} aria-hidden />
-                Sign out
-            </Link>
         </Layout>
     );
 }
