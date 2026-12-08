@@ -32,9 +32,11 @@ struct Settings {
 
 #[laravel::input]
 #[validate(authenticated)]
-pub struct CurrentPassword {
-    /// Checked by [`confirm_password`](crate::http::handlers::auth::confirm_password), which needs none for an account without one.
+pub struct Confirmation {
+    /// Checked by [`confirm_identity`](crate::http::handlers::account::confirm_identity).
     password: Option<String>,
+    code: Option<String>,
+    passkey: Option<String>,
 }
 
 #[laravel::input]
@@ -240,12 +242,23 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
     ))
 }
 
+/// Confirmed like other changes: an account with passkeys must not let a leaked password set up
+/// someone else's authenticator.
 pub async fn start(
     user: Authenticated<User>,
     auth: Auth<User>,
-    form: ValidRequest<CurrentPassword>,
+    session: Session,
+    form: ValidRequest<Confirmation>,
 ) -> laravel::Result<Redirect> {
-    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
+    crate::http::handlers::account::confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
     let user_id = user.id as i64;
     let secret = crypt::encrypt_string(&Secret::generate().to_base32())?;
     db::query!("UPDATE users SET totp_secret = {secret} WHERE id = {user_id} AND NOT totp_enabled")
@@ -270,9 +283,7 @@ pub async fn confirm(user: Authenticated<User>, form: ValidRequest<Confirm>) -> 
         invalid!(code => "That code is not right.");
     }
 
-    let codes: Vec<String> = (0..RECOVERY_CODES).map(|_| recovery_code()).collect();
-    let stored: Vec<String> = codes.iter().map(|code| hashed(code)).collect();
-    let stored = stored.join(" ");
+    let (codes, stored) = new_recovery_codes();
     db::query!("UPDATE users SET totp_enabled = true, totp_recovery = {stored} WHERE id = {user_id}")
         .update()
         .await?;
@@ -283,12 +294,61 @@ pub async fn confirm(user: Authenticated<User>, form: ValidRequest<Confirm>) -> 
         .with("recovery_codes", codes.join(" ")))
 }
 
+/// A fresh set of recovery codes: the codes to show once, and their hashes to store.
+fn new_recovery_codes() -> (Vec<String>, String) {
+    let codes: Vec<String> = (0..RECOVERY_CODES).map(|_| recovery_code()).collect();
+    let stored: Vec<String> = codes.iter().map(|code| hashed(code)).collect();
+    (codes, stored.join(" "))
+}
+
+/// Replaces every recovery code with a new set, shown once; the old ones stop working. Confirmed
+/// like turning two-factor off, so a code from the old set (or the app, or a passkey) will do.
+pub async fn regenerate_recovery_codes(
+    user: Authenticated<User>,
+    auth: Auth<User>,
+    session: Session,
+    form: ValidRequest<Confirmation>,
+) -> laravel::Result<Redirect> {
+    let user_id = user.id as i64;
+    if !settings(user_id).await?.totp_enabled {
+        return Ok(redirect!(show));
+    }
+    crate::http::handlers::account::confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
+    let (codes, stored) = new_recovery_codes();
+    db::query!("UPDATE users SET totp_recovery = {stored} WHERE id = {user_id} AND totp_enabled")
+        .update()
+        .await?;
+    tracing::info!("Account {user_id} made new recovery codes");
+    Ok(redirect!(show)
+        .with("status", "New recovery codes are made; the old ones no longer work.")
+        .with("recovery_codes", codes.join(" ")))
+}
+
+/// Turning it off takes a code or a passkey, never the password alone: a leaked password must not
+/// be enough to remove the second factor that guards against it.
 pub async fn disable(
     user: Authenticated<User>,
     auth: Auth<User>,
-    form: ValidRequest<CurrentPassword>,
+    session: Session,
+    form: ValidRequest<Confirmation>,
 ) -> laravel::Result<Redirect> {
-    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
+    crate::http::handlers::account::confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
     let user_id = user.id as i64;
     db::query!("UPDATE users SET totp_secret = NULL, totp_enabled = false, totp_recovery = '' WHERE id = {user_id}")
         .update()

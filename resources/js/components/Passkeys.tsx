@@ -5,6 +5,8 @@ import type { FormEvent } from 'react';
 import { Alert, ListGroup, ListGroupItem } from 'reactstrap';
 
 import { create, passkeysSupported } from '../lib/passkeys';
+import ConfirmIdentity from './ConfirmIdentity';
+import type { ConfirmWith } from './ConfirmIdentity';
 import { Field, Section, SubmitButton } from './Layout';
 
 export interface Passkey {
@@ -13,8 +15,8 @@ export interface Passkey {
     created: string;
 }
 
-/** `hasPassword` is false for an account made through Discord or Steam, which confirms changes without one. */
-export default function Passkeys({ passkeys, hasPassword }: { passkeys: Passkey[]; hasPassword: boolean }) {
+/** Adding or removing one is confirmed with `ConfirmIdentity`: never the password alone once there is a second factor. */
+export default function Passkeys({ passkeys, confirmWith }: { passkeys: Passkey[]; confirmWith: ConfirmWith }) {
     const { errors } = usePage<{ errors: { name?: string; password?: string } }>().props;
     const [problem, setProblem] = useState<string>();
 
@@ -23,13 +25,17 @@ export default function Passkeys({ passkeys, hasPassword }: { passkeys: Passkey[
         const element = event.currentTarget;
         const form = new FormData(element);
         const name = form.get('name');
-        const password = form.get('password') ?? '';
-        if (typeof name !== 'string' || typeof password !== 'string') {
+        if (typeof name !== 'string') {
             return;
+        }
+        const confirmation: Record<string, string> = {};
+        for (const key of ['password', 'code', 'passkey']) {
+            const value = form.get(key);
+            if (typeof value === 'string' && value !== '') confirmation[key] = value;
         }
         setProblem(undefined);
         try {
-            const credential = await create(password);
+            const credential = await create(confirmation);
             router.post('/passkeys', { name, credential }, { onSuccess: () => element.reset() });
         } catch (error) {
             setProblem(error instanceof Error ? error.message : 'No passkey was made.');
@@ -39,7 +45,7 @@ export default function Passkeys({ passkeys, hasPassword }: { passkeys: Passkey[
     const failure = problem ?? errors.name;
 
     return (
-        <Section title="Passkeys" icon={<Fingerprint size={20} aria-hidden />}>
+        <Section title="Passkeys" icon={<Fingerprint size={20} aria-hidden />} on={passkeys.length > 0}>
             <p className="small text-secondary">
                 Sign in to the website with your device, password manager or security key instead of a password.
                 Optional, but recommended: a passkey cannot be phished or guessed.
@@ -54,16 +60,7 @@ export default function Passkeys({ passkeys, hasPassword }: { passkeys: Passkey[
                             {({ errors: failed, processing }) => (
                                 <>
                                     <input type="hidden" name="id" value={passkey.id} />
-                                    {hasPassword && (
-                                        <Field
-                                            label={`Website password, to remove ${passkey.name}`}
-                                            name="password"
-                                            type="password"
-                                            autoComplete="current-password"
-                                            required
-                                            error={failed.password}
-                                        />
-                                    )}
+                                    <ConfirmIdentity confirmWith={confirmWith} errors={failed} disabled={processing} />
                                     <SubmitButton size="sm" outline color="danger" disabled={processing}>
                                         <Trash2 size={14} aria-hidden />
                                         Remove
@@ -77,15 +74,7 @@ export default function Passkeys({ passkeys, hasPassword }: { passkeys: Passkey[
             {passkeysSupported() ? (
                 <form onSubmit={(event) => void add(event)}>
                     <Field label="Name for the new passkey" name="name" maxLength={60} required />
-                    {hasPassword && (
-                        <Field
-                            label="Website password"
-                            name="password"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                        />
-                    )}
+                    <ConfirmIdentity confirmWith={confirmWith} errors={{}} />
                     {failure && (
                         <Alert color="danger" fade={false}>
                             {failure}

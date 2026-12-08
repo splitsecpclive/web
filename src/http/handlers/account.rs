@@ -39,21 +39,13 @@ pub struct DeleteAccount {
 
 #[laravel::input]
 #[validate(authenticated)]
-pub struct Rename {
+pub struct ChangeDetails {
     /// The same rule as at sign-up.
     #[validate(
         required,
         regex(r"\A[A-Za-z0-9 _-]{2,32}\z").message("Use 2 to 32 letters, digits, spaces, dashes or underscores.")
     )]
     name: String,
-    password: Option<String>,
-    code: Option<String>,
-    passkey: Option<String>,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-pub struct ChangeEmail {
     /// Blank removes it.
     #[transform(lowercase)]
     #[validate(email)]
@@ -72,9 +64,10 @@ pub struct DeleteGameAccount {
     passkey: Option<String>,
 }
 
-/// Confirms a sensitive change with whatever the account has: its website password, a two-factor
-/// or recovery code, or one of its passkeys. Any one of them will do. An account with none of them
-/// (made through Discord or Steam, never given a password) has only its session to go by.
+/// Confirms a sensitive change with whatever the account has: a two-factor or recovery code, or one
+/// of its passkeys, any one of which will do. The website password counts only for an account with
+/// neither: once there is a second factor, the password alone must not be enough. An account with
+/// none of them (made through Discord or Steam, never given a password) has only its session.
 pub async fn confirm_identity(
     auth: &Auth<User>,
     session: &Session,
@@ -105,15 +98,15 @@ pub async fn confirm_identity(
             invalid!(code => "That code is not right.");
         }
         true
-    } else if let Some(password) = given(password).filter(|_| user.password.is_some()) {
+    } else if let Some(password) = given(password).filter(|_| password_alone(user, has_code, has_passkey)) {
         auth_handlers::confirm_password(auth, user, Some(password)).await?;
         true
     } else {
         false
     };
     if !confirmed {
-        if user.password.is_some() {
-            invalid!(password => "Confirm with your password, a two-factor code or a passkey.");
+        if password_alone(user, has_code, has_passkey) {
+            invalid!(password => "Confirm with your password.");
         }
         if has_code {
             invalid!(code => "Confirm with a two-factor code or a passkey.");
@@ -127,11 +120,18 @@ pub async fn confirm_identity(
 /// Which proofs [`confirm_identity`] can take from this user, for the forms.
 pub async fn confirm_with(user: &User) -> laravel::Result<serde_json::Value> {
     let user_id = user.id as i64;
+    let code = two_factor::enabled(user_id).await?;
+    let passkey = passkeys::has_any(user_id).await?;
     Ok(serde_json::json!({
-        "password": user.password.is_some(),
-        "code": two_factor::enabled(user_id).await?,
-        "passkey": passkeys::has_any(user_id).await?,
+        "password": password_alone(user, code, passkey),
+        "code": code,
+        "passkey": passkey,
     }))
+}
+
+/// Whether the website password confirms by itself: only without a second factor.
+fn password_alone(user: &User, has_code: bool, has_passkey: bool) -> bool {
+    user.password.is_some() && !has_code && !has_passkey
 }
 
 /// A field the form filled in, if any.
@@ -239,48 +239,21 @@ fn day(moment: Timestamp) -> String {
     moment.strftime("%B %-d, %Y").to_string()
 }
 
-/// A new username, which signs in from then on. Free in any case, like at sign-up, except that the
-/// user's own name may change case.
-pub async fn rename(
+/// The username and email, in one form confirmed once; whichever changed is saved.
+///
+/// A new username signs in from then on. Free in any case, like at sign-up, except that the user's
+/// own name may change case. A new email is for password resets and account notices, and a blank
+/// one removes it. The old address, if any, is told, so a change made by someone else does not go
+/// unnoticed; the new one is not named in that mail.
+pub async fn update_details(
     Authenticated(mut user): Authenticated<User>,
     auth: Auth<User>,
     session: Session,
-    form: ValidRequest<Rename>,
+    form: ValidRequest<ChangeDetails>,
 ) -> laravel::Result<Redirect> {
-    let name = form.name.trim().to_string();
-    if name == user.name {
-        invalid!(name => "That is already your username.");
-    }
     let user_id = user.id as i64;
-    let taken = User::query()
-        .filter(db::raw!("lower(name) = lower({name}) AND id <> {user_id}"))
-        .exists()
-        .await?;
-    if taken {
-        invalid!(name => "That username is taken.");
-    }
-    confirm_identity(
-        &auth,
-        &session,
-        &user,
-        form.password.as_deref(),
-        form.code.as_deref(),
-        form.passkey.as_deref(),
-    )
-    .await?;
-    update!(user { name: &name }).await?;
-    tracing::info!("Account {user_id} renamed");
-    Ok(redirect!(two_factor::show).with("status", format!("Your username is now {name}.")))
-}
-
-/// A new email for password resets and account notices, or none. The old address, if any, is told,
-/// so a change made by someone else does not go unnoticed; the new one is not named in that mail.
-pub async fn change_email(
-    Authenticated(mut user): Authenticated<User>,
-    auth: Auth<User>,
-    session: Session,
-    form: ValidRequest<ChangeEmail>,
-) -> laravel::Result<Redirect> {
+    let name = form.name.trim().to_string();
+    let renamed = name != user.name;
     let email = form
         .email
         .as_deref()
@@ -288,11 +261,20 @@ pub async fn change_email(
         .filter(|email| !email.is_empty())
         .map(str::to_string);
     let hash = email.as_deref().map(User::hash_email);
-    if hash == user.email_hash {
-        invalid!(email => if email.is_some() { "That is already your email." } else { "Your account has no email." });
+    let email_changed = hash != user.email_hash;
+    if !renamed && !email_changed {
+        invalid!(name => "Nothing has changed.");
     }
-    let user_id = user.id as i64;
-    if let Some(hash) = &hash {
+    if renamed {
+        let taken = User::query()
+            .filter(db::raw!("lower(name) = lower({name}) AND id <> {user_id}"))
+            .exists()
+            .await?;
+        if taken {
+            invalid!(name => "That username is taken.");
+        }
+    }
+    if let Some(hash) = hash.as_ref().filter(|_| email_changed) {
         let taken = User::query()
             .filter(User::email_hash.eq(hash.clone()))
             .filter(db::raw!("id <> {user_id}"))
@@ -312,26 +294,37 @@ pub async fn change_email(
     )
     .await?;
 
-    let old = user.email.as_deref().map(|email| email.to_string());
-    update!(user {
-        email: email.as_deref(),
-        email_hash: hash.as_deref()
-    })
-    .await?;
-    if let Some(old) = old {
-        let mail = EmailChanged {
-            name: user.name.clone(),
-            removed: email.is_none(),
-        };
-        mail::to((old.as_str(), user.name.as_str())).queue(mail).await?;
+    let mut said = Vec::new();
+    if renamed {
+        update!(user { name: &name }).await?;
+        tracing::info!("Account {user_id} renamed");
+        said.push(format!("Your username is now {name}."));
     }
-    tracing::info!("Account {user_id} changed its email");
-    let message = if email.is_some() {
-        "Your email is changed."
-    } else {
-        "Your email is removed."
-    };
-    Ok(redirect!(two_factor::show).with("status", message))
+    if email_changed {
+        let old = user.email.as_deref().map(|email| email.to_string());
+        update!(user {
+            email: email.as_deref(),
+            email_hash: hash.as_deref()
+        })
+        .await?;
+        if let Some(old) = old {
+            let mail = EmailChanged {
+                name: user.name.clone(),
+                removed: email.is_none(),
+            };
+            mail::to((old.as_str(), user.name.as_str())).queue(mail).await?;
+        }
+        tracing::info!("Account {user_id} changed its email");
+        said.push(
+            if email.is_some() {
+                "Your email is changed."
+            } else {
+                "Your email is removed."
+            }
+            .to_string(),
+        );
+    }
+    Ok(redirect!(two_factor::show).with("status", said.join(" ")))
 }
 
 /// Schedules the account for deletion and signs the user out everywhere.

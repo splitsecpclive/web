@@ -4,14 +4,14 @@ import {
     Download,
     FileText,
     KeyRound,
-    Mail,
     ShieldCheck,
     ShieldOff,
     Smartphone,
     Trash2,
     UserPen,
 } from 'lucide-react';
-import { Alert } from 'reactstrap';
+import { useState } from 'react';
+import { Alert, FormGroup, Input, Label } from 'reactstrap';
 
 import Layout, { Field, Section, SectionGrid, SubmitButton } from '../components/Layout';
 import ConfirmIdentity from '../components/ConfirmIdentity';
@@ -33,33 +33,47 @@ interface Props {
 }
 
 /** A change confirmed with the website password, or by the session alone for an account without one. */
-function PasswordForm({
-    action,
-    label,
-    off,
-    hasPassword,
-}: {
-    action: string;
-    label: string;
-    off?: boolean;
-    hasPassword: boolean;
-}) {
+const TWO_FACTOR_ACTIONS = {
+    codes: { action: '/security/two-factor/recovery-codes', label: 'Make new recovery codes' },
+    off: { action: '/security/two-factor/disable', label: 'Turn off two-factor sign-in' },
+} as const;
+
+/** New recovery codes or turning it off: one confirmation, for whichever is picked. */
+function ManageTwoFactor({ confirmWith }: { confirmWith: ConfirmWith }) {
+    const [choice, setChoice] = useState<keyof typeof TWO_FACTOR_ACTIONS>('codes');
+    const { action, label } = TWO_FACTOR_ACTIONS[choice];
     return (
         <Form action={action} method="post" resetOnSuccess>
             {({ errors, processing }) => (
                 <>
-                    {hasPassword && (
-                        <Field
-                            label="Website password"
-                            name="password"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            error={errors.password}
-                        />
-                    )}
-                    <SubmitButton disabled={processing} color={off ? 'danger' : 'primary'}>
-                        {off ? <ShieldOff size={16} aria-hidden /> : <ShieldCheck size={16} aria-hidden />}
+                    <fieldset className="mb-3">
+                        <legend className="fs-6 text-secondary">What to do</legend>
+                        <FormGroup check>
+                            <Input
+                                id="two-factor-codes"
+                                type="radio"
+                                checked={choice === 'codes'}
+                                onChange={() => setChoice('codes')}
+                            />
+                            <Label check for="two-factor-codes">
+                                Make new recovery codes (the old ones stop working)
+                            </Label>
+                        </FormGroup>
+                        <FormGroup check>
+                            <Input
+                                id="two-factor-off"
+                                type="radio"
+                                checked={choice === 'off'}
+                                onChange={() => setChoice('off')}
+                            />
+                            <Label check for="two-factor-off">
+                                Turn off two-factor sign-in
+                            </Label>
+                        </FormGroup>
+                    </fieldset>
+                    <ConfirmIdentity confirmWith={confirmWith} errors={errors} disabled={processing} />
+                    <SubmitButton disabled={processing} color={choice === 'off' ? 'danger' : 'primary'}>
+                        {choice === 'off' ? <ShieldOff size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}
                         {label}
                     </SubmitButton>
                 </>
@@ -96,11 +110,8 @@ export default function Security({
             )}
 
             <SectionGrid>
-                <Section title="Username" icon={<AtSign size={20} aria-hidden />}>
-                    <p className="text-secondary">
-                        You sign in to the website with it. Your game accounts keep their own names.
-                    </p>
-                    <Form action="/account/username" method="post">
+                <Section title="Username and email" icon={<AtSign size={20} aria-hidden />}>
+                    <Form action="/account/details" method="post">
                         {({ errors, processing }) => (
                             <>
                                 <Field
@@ -110,57 +121,37 @@ export default function Security({
                                     autoComplete="username"
                                     required
                                     error={errors.name}
+                                    help="You sign in to the website with it. Your game accounts keep their own names."
                                 />
-                                <ConfirmIdentity confirmWith={confirmWith} errors={errors} disabled={processing} />
-                                <SubmitButton disabled={processing}>
-                                    <UserPen size={16} aria-hidden />
-                                    Change username
-                                </SubmitButton>
-                            </>
-                        )}
-                    </Form>
-                </Section>
-
-                <Section title="Email" icon={<Mail size={20} aria-hidden />}>
-                    <p className="text-secondary">
-                        Optional: only for password resets and notices about your account, such as confirming an account
-                        deletion you asked for. Stored encrypted. Leave it blank to remove it; the old address is told
-                        about any change.
-                    </p>
-                    <Form action="/account/email" method="post">
-                        {({ errors, processing }) => (
-                            <>
                                 <Field
-                                    label="Email"
+                                    label="Email (optional)"
                                     name="email"
                                     type="email"
                                     defaultValue={email ?? ''}
                                     autoComplete="email"
                                     error={errors.email}
+                                    help="Only for password resets and notices about your account. Stored encrypted. Leave it blank to remove it; the old address is told about any change."
                                 />
                                 <ConfirmIdentity confirmWith={confirmWith} errors={errors} disabled={processing} />
                                 <SubmitButton disabled={processing}>
-                                    <Mail size={16} aria-hidden />
-                                    {email ? 'Change email' : 'Set email'}
+                                    <UserPen size={16} aria-hidden />
+                                    Save changes
                                 </SubmitButton>
                             </>
                         )}
                     </Form>
                 </Section>
 
-                <Section title="Two-factor sign-in" icon={<Smartphone size={20} aria-hidden />}>
+                <Passkeys passkeys={passkeys} confirmWith={confirmWith} />
+
+                <Section title="Two-factor sign-in" icon={<Smartphone size={20} aria-hidden />} on={enabled}>
                     {enabled && (
                         <>
                             <p>
-                                On. Signing in to the website asks for a code from your authenticator app. Recovery
-                                codes left: {codesLeft}.
+                                Signing in to the website asks for a code from your authenticator app. Recovery codes
+                                left: {codesLeft}.
                             </p>
-                            <PasswordForm
-                                action="/security/two-factor/disable"
-                                label="Turn off"
-                                off
-                                hasPassword={hasPassword}
-                            />
+                            <ManageTwoFactor confirmWith={confirmWith} />
                         </>
                     )}
                     {!enabled && !setup && (
@@ -170,7 +161,21 @@ export default function Security({
                                 recommended: it keeps your account safe even if your password leaks. The game itself
                                 still only asks for its game password.
                             </p>
-                            <PasswordForm action="/security/two-factor" label="Set up" hasPassword={hasPassword} />
+                            <Form action="/security/two-factor" method="post" resetOnSuccess>
+                                {({ errors, processing }) => (
+                                    <>
+                                        <ConfirmIdentity
+                                            confirmWith={confirmWith}
+                                            errors={errors}
+                                            disabled={processing}
+                                        />
+                                        <SubmitButton disabled={processing}>
+                                            <ShieldCheck size={16} aria-hidden />
+                                            Set up
+                                        </SubmitButton>
+                                    </>
+                                )}
+                            </Form>
                         </>
                     )}
                     {setup && (
@@ -205,8 +210,6 @@ export default function Security({
                         </>
                     )}
                 </Section>
-
-                <Passkeys passkeys={passkeys} hasPassword={hasPassword} />
 
                 <Section
                     title={hasPassword ? 'Website password' : 'Set a website password'}

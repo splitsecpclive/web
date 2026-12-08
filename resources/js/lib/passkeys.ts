@@ -21,10 +21,13 @@ async function options<T>(url: string, body: Record<string, string>): Promise<T>
     return ((await response.json()) as { publicKey: T }).publicKey;
 }
 
-/** Makes a new passkey; the result is what the server verifies. */
-export async function create(password: string): Promise<string> {
+/**
+ * Makes a new passkey; the result is what the server verifies. `confirmation` is what confirms it
+ * is the account's owner (`password`, `code` or `passkey`, as `ConfirmIdentity` fills in).
+ */
+export async function create(confirmation: Record<string, string>): Promise<string> {
     const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
-        await options<PublicKeyCredentialCreationOptionsJSON>('/passkeys/options', { password }),
+        await options<PublicKeyCredentialCreationOptionsJSON>('/passkeys/options', confirmation),
     );
     const credential = await navigator.credentials.create({ publicKey });
     return JSON.stringify((credential as PublicKeyCredential).toJSON());

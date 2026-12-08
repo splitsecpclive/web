@@ -23,8 +23,10 @@ const MAX_PASSKEYS: usize = 10;
 #[laravel::input]
 #[validate(authenticated)]
 pub struct StartRegistration {
-    /// Checked by [`confirm_password`](crate::http::handlers::auth::confirm_password), which needs none for an account without one.
+    /// Checked by [`confirm_identity`](crate::http::handlers::account::confirm_identity), which needs none for an account without any.
     password: Option<String>,
+    code: Option<String>,
+    passkey: Option<String>,
 }
 
 #[laravel::input]
@@ -42,8 +44,10 @@ pub struct Register {
 pub struct Remove {
     #[validate(required)]
     id: i64,
-    /// Checked by [`confirm_password`](crate::http::handlers::auth::confirm_password).
+    /// Checked by [`confirm_identity`](crate::http::handlers::account::confirm_identity).
     password: Option<String>,
+    code: Option<String>,
+    passkey: Option<String>,
 }
 
 #[laravel::input]
@@ -122,7 +126,15 @@ pub async fn registration_options(
     session: Session,
     form: ValidRequest<StartRegistration>,
 ) -> laravel::Result<Response> {
-    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
+    crate::http::handlers::account::confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
     let user_id = user.id as i64;
     let existing = stored(user_id).await?;
     if existing.len() >= MAX_PASSKEYS {
@@ -177,12 +189,23 @@ pub async fn register(
     Ok(redirect!(two_factor::show).with("status", "The passkey was added."))
 }
 
+/// Adding or removing a passkey is confirmed like any sensitive change: once the account has a
+/// second factor, never with the password alone.
 pub async fn remove(
     user: Authenticated<User>,
     auth: Auth<User>,
+    session: Session,
     form: ValidRequest<Remove>,
 ) -> laravel::Result<Redirect> {
-    crate::http::handlers::auth::confirm_password(&auth, &user, form.password.as_deref()).await?;
+    crate::http::handlers::account::confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
     let user_id = user.id as i64;
     let id = form.id;
     db::query!("DELETE FROM passkeys WHERE id = {id} AND user_id = {user_id}")

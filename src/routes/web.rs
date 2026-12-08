@@ -62,14 +62,17 @@ pub fn routes(route: &mut Router) {
         route.post("/security/password", auth::set_password);
         route.get("/account/data", account::data);
         route.post("/account/delete", account::destroy);
-        route.post("/account/username", account::rename);
-        route.post("/account/email", account::change_email);
+        route.post("/account/details", account::update_details);
         route.post("/passkeys/options", passkeys::registration_options);
         route.post("/passkeys", passkeys::register);
         route.post("/passkeys/remove", passkeys::remove);
         route.post("/security/two-factor", two_factor::start);
         route.post("/security/two-factor/confirm", two_factor::confirm);
         route.post("/security/two-factor/disable", two_factor::disable);
+        route.post(
+            "/security/two-factor/recovery-codes",
+            two_factor::regenerate_recovery_codes,
+        );
     });
 
     route

@@ -25,6 +25,25 @@ fn base64url(bytes: &[u8]) -> String {
     out
 }
 
+/// The authenticator's answer to a sign-in or confirmation challenge. The software authenticator
+/// cannot discover its own key, so it is named, and the user handle a real one would return added.
+fn answer(authenticator: &mut SoftPasskey, raw_id: &[u8], options: &str, handle: &str) -> laravel::Result<String> {
+    let mut challenge: RequestChallengeResponse = serde_json::from_str(options)?;
+    challenge
+        .public_key
+        .allow_credentials
+        .push(serde_json::from_value(serde_json::json!({
+            "type": "public-key",
+            "id": base64url(raw_id),
+        }))?);
+    let signed = authenticator
+        .do_authentication(origin(), challenge)
+        .expect("an assertion");
+    let mut answer = serde_json::to_value(&signed)?;
+    answer["response"]["userHandle"] = base64url(uuid::Uuid::parse_str(handle)?.as_bytes()).into();
+    Ok(answer.to_string())
+}
+
 #[laravel::test]
 async fn a_passkey_signs_in_by_itself(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
@@ -55,11 +74,25 @@ async fn a_passkey_signs_in_by_itself(app: Application) -> laravel::Result<()> {
         .await?;
     assert_eq!(count, Some(1));
 
+    // Now the password alone no longer confirms adding one: the first passkey does.
+    app.post("/passkeys/options")
+        .acting_as(&user)
+        .form([("password", "password")])
+        .await
+        .assert_invalid(&["passkey"]);
+    let handle = db::query!("SELECT webauthn_id FROM users WHERE id = {id}")
+        .scalar::<String>()
+        .await?
+        .expect("a handle");
+    let confirming = app.post("/confirm/passkey/options").acting_as(&user).await;
+    let confirmation = answer(&mut authenticator, &made.raw_id[..], &confirming.text(), &handle)?;
+
     // A second one is a different passkey, not "already registered".
     let options = app
         .post("/passkeys/options")
+        .with_cookies_from(&confirming)
         .acting_as(&user)
-        .form([("password", "password")])
+        .form([("passkey", confirmation.as_str())])
         .await;
     let mut challenge: serde_json::Value = serde_json::from_str(&options.text())?;
     challenge["publicKey"]["authenticatorSelection"]["residentKey"] = "discouraged".into();
@@ -81,26 +114,7 @@ async fn a_passkey_signs_in_by_itself(app: Application) -> laravel::Result<()> {
 
     let options = app.post("/login/passkey/options").await;
     options.assert_ok();
-    let mut challenge: RequestChallengeResponse = serde_json::from_str(&options.text())?;
-    // The software authenticator cannot discover its own key, so name it, and
-    // add the user handle a real one would return.
-    challenge
-        .public_key
-        .allow_credentials
-        .push(serde_json::from_value(serde_json::json!({
-            "type": "public-key",
-            "id": base64url(&made.raw_id[..]),
-        }))?);
-    let signed = authenticator
-        .do_authentication(origin(), challenge)
-        .expect("an assertion");
-    let handle = db::query!("SELECT webauthn_id FROM users WHERE id = {id}")
-        .scalar::<String>()
-        .await?
-        .expect("a handle");
-    let mut answer = serde_json::to_value(&signed)?;
-    answer["response"]["userHandle"] = base64url(uuid::Uuid::parse_str(&handle)?.as_bytes()).into();
-    let answer = answer.to_string();
+    let answer = answer(&mut authenticator, &made.raw_id[..], &options.text(), &handle)?;
 
     app.post("/login/passkey")
         .with_cookies_from(&options)

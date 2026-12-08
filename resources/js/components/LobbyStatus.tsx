@@ -1,4 +1,4 @@
-import { DoorOpen, UserRound, Users } from 'lucide-react';
+import { Flag, UserRound, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Card, CardBody, Col, Row } from 'reactstrap';
@@ -39,7 +39,7 @@ export default function LobbyStatus({ initial }: { initial: Now | null }) {
                 <Tile icon={<UserRound size={14} aria-hidden />} label="Players online">
                     {capacity ? `${now.players} / ${capacity}` : now.players}
                 </Tile>
-                <Tile icon={<DoorOpen size={14} aria-hidden />} label="Open lobbies">
+                <Tile icon={<Flag size={14} aria-hidden />} label="Active lobbies">
                     {now.lobbies}
                 </Tile>
                 <Tile icon={<Users size={14} aria-hidden />} label="In lobbies">

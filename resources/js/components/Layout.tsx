@@ -4,6 +4,7 @@ import { Children, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     Alert,
+    Badge,
     Button,
     Card,
     CardBody,
@@ -11,6 +12,7 @@ import {
     Container,
     FormFeedback,
     FormGroup,
+    FormText,
     Input,
     InputGroup,
     Label,
@@ -75,13 +77,29 @@ export function SectionGrid({ children }: { children: ReactNode }) {
     );
 }
 
-export function Section({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
+/** A card with a heading; `on` puts a green On badge beside it, for a protection that is turned on. */
+export function Section({
+    title,
+    icon,
+    on,
+    children,
+}: {
+    title: string;
+    icon: ReactNode;
+    on?: boolean;
+    children: ReactNode;
+}) {
     return (
         <Card className="mb-3">
             <CardBody>
                 <CardTitle tag="h2" className="h5 d-flex align-items-center gap-2 mb-3">
                     {icon}
                     {title}
+                    {on && (
+                        <Badge color="success" pill className="ms-auto fs-6 fw-semibold">
+                            On
+                        </Badge>
+                    )}
                 </CardTitle>
                 {children}
             </CardBody>
@@ -90,17 +108,25 @@ export function Section({ title, icon, children }: { title: string; icon: ReactN
 }
 
 /** A labelled input. A password gets a button that shows what was typed, instead of a second field to repeat it. */
-export function Field({ label, error, ...input }: InputProps & { label: string; name: string; error?: string }) {
+export function Field({
+    label,
+    error,
+    help,
+    ...input
+}: InputProps & { label: string; name: string; error?: string; help?: string }) {
     // Unique on the page, which can hold several forms with the same field (a password to confirm each).
     const id = useId();
     const [shown, setShown] = useState(false);
+    const helpText = help && <FormText id={`${id}-help`}>{help}</FormText>;
+    const described = help ? { 'aria-describedby': `${id}-help` } : {};
 
     if (input.type !== 'password') {
         return (
             <FormGroup>
                 <Label for={id}>{label}</Label>
-                <Input id={id} invalid={Boolean(error)} {...input} />
+                <Input id={id} invalid={Boolean(error)} {...described} {...input} />
                 {error && <FormFeedback>{error}</FormFeedback>}
+                {helpText}
             </FormGroup>
         );
     }
@@ -109,7 +135,7 @@ export function Field({ label, error, ...input }: InputProps & { label: string; 
             <Label for={id}>{label}</Label>
             {/* has-validation keeps the rounded corners right while the error shows. */}
             <InputGroup className={error ? 'has-validation' : undefined}>
-                <Input id={id} invalid={Boolean(error)} {...input} type={shown ? 'text' : 'password'} />
+                <Input id={id} invalid={Boolean(error)} {...described} {...input} type={shown ? 'text' : 'password'} />
                 <Button
                     type="button"
                     color="secondary"
@@ -124,6 +150,7 @@ export function Field({ label, error, ...input }: InputProps & { label: string; 
                 </Button>
                 {error && <FormFeedback>{error}</FormFeedback>}
             </InputGroup>
+            {helpText}
         </FormGroup>
     );
 }

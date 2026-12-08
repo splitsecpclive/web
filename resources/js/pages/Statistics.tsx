@@ -1,4 +1,4 @@
-import { DoorOpen, UserRound, Users } from 'lucide-react';
+import { Flag, UserRound, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -147,7 +147,7 @@ export default function Statistics({ now, days }: { now: Now | null; days: Day[]
                     value={capacity ? `${current.players} / ${capacity}` : current.players}
                     icon={<UserRound size={16} aria-hidden />}
                 />
-                <Tile label="Open lobbies" value={current.lobbies} icon={<DoorOpen size={16} aria-hidden />} />
+                <Tile label="Active lobbies" value={current.lobbies} icon={<Flag size={16} aria-hidden />} />
                 <Tile label="Players in lobbies" value={current.lobbyPlayers} icon={<Users size={16} aria-hidden />} />
             </Row>
             <Row className="g-2 mb-4">
