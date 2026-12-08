@@ -220,7 +220,7 @@ fn route(request: &Request) -> (u16, Value) {
         ("POST", ["api", "v1", "blocks", "unblock"]) => unblock(&request.body),
         ("GET", ["api", "v1", "statistics"]) => (200, statistics()),
         ("GET", ["api", "v1", "statistics", "now"]) => (200, json!({ "now": now() })),
-        ("GET", ["api", "v1", "matches"]) => (200, matches()),
+        ("GET", ["api", "v1", "matches"]) => (200, matches(&request.query)),
         ("GET", ["api", "v1", "matches", _id, "replay"]) => (200, replay()),
         _ => (404, json!({ "error": "not found" })),
     }
@@ -520,10 +520,18 @@ fn statistics() -> Value {
 
 /// Fixed match: the page only formats what the API sends. There is no address
 /// here, and there must never be one.
-fn matches() -> Value {
+/// 60 ended matches in all; a page's first match is numbered after the matches skipped, so a test sees
+/// which page was asked for.
+fn matches(query: &str) -> Value {
+    let offset = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("offset="))
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(0);
     json!({
+        "total": 60,
         "matches": [{
-            "id": 1,
+            "id": offset + 1,
             "lobby": 44,
             "host": "Racer_One",
             "mode": 0,

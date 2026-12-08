@@ -31,8 +31,9 @@ import {
  * page's own (the homepage's unmute button) beside the toggler, so it stays reachable without opening the menu.
  */
 export default function SiteNav({ end }: { end?: ReactNode }) {
-    const { name, signedIn, username } = usePage<{ name: string; signedIn?: boolean; username?: string | null }>()
-        .props;
+    const { props, url } = usePage<{ name: string; signedIn?: boolean; username?: string | null }>();
+    const { name, signedIn, username } = props;
+    const here = (href: string) => current(url, href);
     const [open, setOpen] = useState(false);
 
     return (
@@ -49,13 +50,25 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
             <Collapse isOpen={open} navbar>
                 <Nav navbar className="me-auto">
                     <NavItem>
-                        <NavLink tag={Link} href="/statistics" className="d-flex align-items-center gap-2">
+                        <NavLink
+                            tag={Link}
+                            href="/statistics"
+                            active={here('/statistics')}
+                            aria-current={here('/statistics') ? 'page' : undefined}
+                            className="d-flex align-items-center gap-2"
+                        >
                             <ChartColumn size={16} aria-hidden />
                             Statistics
                         </NavLink>
                     </NavItem>
                     <NavItem>
-                        <NavLink tag={Link} href="/matches" className="d-flex align-items-center gap-2">
+                        <NavLink
+                            tag={Link}
+                            href="/matches"
+                            active={here('/matches')}
+                            aria-current={here('/matches') ? 'page' : undefined}
+                            className="d-flex align-items-center gap-2"
+                        >
                             <Trophy size={16} aria-hidden />
                             Matches
                         </NavLink>
@@ -78,11 +91,17 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
                 </Nav>
                 <Nav navbar className="align-items-lg-center gap-lg-2 pb-2 pb-lg-0">
                     {signedIn ? (
-                        <UserMenu username={username ?? 'Account'} />
+                        <UserMenu username={username ?? 'Account'} url={url} />
                     ) : (
                         <>
                             <NavItem>
-                                <NavLink tag={Link} href="/login" className="d-flex align-items-center gap-2">
+                                <NavLink
+                                    tag={Link}
+                                    href="/login"
+                                    active={here('/login')}
+                                    aria-current={here('/login') ? 'page' : undefined}
+                                    className="d-flex align-items-center gap-2"
+                                >
                                     <LogIn size={16} aria-hidden />
                                     Sign in
                                 </NavLink>
@@ -113,7 +132,8 @@ const userLinks = [
  * The signed-in user's menu: a dropdown under their name on wide screens; in the folded menu on small ones, its
  * links listed under the name, one tap away instead of two.
  */
-function UserMenu({ username }: { username: string }) {
+function UserMenu({ username, url }: { username: string; url: string }) {
+    const inMenu = userLinks.some(({ href }) => current(url, href));
     const signOut = (className: string) => (
         <Link href="/logout" method="post" as="button" className={`${className} d-flex align-items-center gap-2`}>
             <LogOut size={16} aria-hidden />
@@ -124,13 +144,20 @@ function UserMenu({ username }: { username: string }) {
     return (
         <>
             <UncontrolledDropdown nav inNavbar className="d-none d-lg-block">
-                <DropdownToggle nav caret className="d-flex align-items-center gap-2">
+                <DropdownToggle nav caret active={inMenu} className="d-flex align-items-center gap-2">
                     <CircleUser size={16} aria-hidden />
                     {username}
                 </DropdownToggle>
                 <DropdownMenu end dark>
                     {userLinks.map(({ href, label, icon: Icon }) => (
-                        <DropdownItem key={href} tag={Link} href={href} className="d-flex align-items-center gap-2">
+                        <DropdownItem
+                            key={href}
+                            tag={Link}
+                            href={href}
+                            active={current(url, href)}
+                            aria-current={current(url, href) ? 'page' : undefined}
+                            className="d-flex align-items-center gap-2"
+                        >
                             <Icon size={16} aria-hidden />
                             {label}
                         </DropdownItem>
@@ -146,7 +173,13 @@ function UserMenu({ username }: { username: string }) {
                 </div>
                 {userLinks.map(({ href, label, icon: Icon }) => (
                     <NavItem key={href}>
-                        <NavLink tag={Link} href={href} className="d-flex align-items-center gap-2 ps-4">
+                        <NavLink
+                            tag={Link}
+                            href={href}
+                            active={current(url, href)}
+                            aria-current={current(url, href) ? 'page' : undefined}
+                            className="d-flex align-items-center gap-2 ps-4"
+                        >
                             <Icon size={16} aria-hidden />
                             {label}
                         </NavLink>
@@ -156,4 +189,10 @@ function UserMenu({ username }: { username: string }) {
             </div>
         </>
     );
+}
+
+/** Whether the page at `url` (Inertia's path and query) is `href` or one below it, such as a match under `/matches`. */
+export function current(url: string, href: string): boolean {
+    const path = url.split(/[?#]/)[0];
+    return path === href || path.startsWith(`${href}/`);
 }

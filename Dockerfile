@@ -19,6 +19,8 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src src
 COPY database database
+# Built into the binary (include_str!): each replay download carries its schema.
+COPY resources/schemas resources/schemas
 RUN cargo build --release --locked && mkdir -p /out/storage/app /out/storage/logs
 
 FROM gcr.io/distroless/cc-debian13:nonroot

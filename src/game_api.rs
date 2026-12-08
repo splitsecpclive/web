@@ -144,9 +144,13 @@ pub struct Replay {
     pub cars: Vec<ReplayCar>,
 }
 
+/// One page of the match history.
 #[derive(Deserialize)]
-struct Matches {
-    matches: Vec<Match>,
+pub struct Matches {
+    pub matches: Vec<Match>,
+    /// Every ended match; absent from a game server older than paging.
+    #[serde(default)]
+    pub total: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -302,9 +306,9 @@ pub async fn statistics() -> Result<Statistics, Error> {
 }
 
 /// Recent matches, newest first, for the public history page.
-pub async fn matches(limit: u32) -> Result<Vec<Match>, Error> {
-    let path = format!("/api/v1/matches?limit={limit}");
-    Ok(get::<Matches>(&path).await?.matches)
+/// The newest ended matches, `limit` of them after skipping `offset`.
+pub async fn matches(limit: u32, offset: u32) -> Result<Matches, Error> {
+    get(&format!("/api/v1/matches?limit={limit}&offset={offset}")).await
 }
 
 /// One match's decoded frames, without raw packets or addresses. `cell` is the

@@ -1,9 +1,11 @@
 import { Link } from '@inertiajs/react';
-import { Clock, Download, FolderOpen, MapPin, Trophy, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Badge, Card, CardBody, Table } from 'reactstrap';
+import { Clock, Crown, Download, FolderOpen, MapPin, Play, Trophy, Users } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { Card, CardBody, Table } from 'reactstrap';
 
+import CarName from '../components/CarName';
 import Layout from '../components/Layout';
+import { MODES as LOBBY_MODES } from '../lobby';
 import { trackName } from '../lib/tracks';
 
 interface Player {
@@ -24,14 +26,20 @@ interface Match {
     players: Player[];
 }
 
-const MODES: Record<number, string> = {
-    0: 'Race',
-    3: 'Elimination',
-    7: 'Survival',
-};
+/** The mode byte the game sends, to the site's mode (its name and icon). */
+const MODE_KEYS: Record<number, (typeof LOBBY_MODES)[number]['key']> = { 0: 'race', 3: 'elimination', 7: 'survival' };
 
-function modeName(mode: number | null) {
-    return mode === null ? 'Unknown' : (MODES[mode] ?? `Mode ${mode}`);
+function Mode({ mode }: { mode: number | null }) {
+    const known = mode === null ? undefined : LOBBY_MODES.find(({ key }) => key === MODE_KEYS[mode]);
+    if (!known) {
+        return <span className="text-secondary">{mode === null ? 'Unknown mode' : `Mode ${mode}`}</span>;
+    }
+    return (
+        <span className="d-inline-flex align-items-center gap-2 text-nowrap">
+            <img src={known.icon} alt="" width={24} height={24} />
+            {known.label}
+        </span>
+    );
 }
 
 /**
@@ -40,25 +48,91 @@ function modeName(mode: number | null) {
  * mounting, which keeps the two passes identical and labels the zone either way.
  */
 function When({ iso }: { iso: string }) {
-    const [text, setText] = useState(`${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`);
+    const [text, setText] = useState({ date: iso.slice(0, 10), time: `${iso.slice(11, 16)} UTC` });
     useEffect(() => {
         const date = new Date(iso);
         if (!Number.isNaN(date.getTime())) {
-            setText(date.toLocaleString(undefined, { timeZoneName: 'short' }));
+            setText({
+                date: date.toLocaleDateString(),
+                time: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }),
+            });
         }
     }, [iso]);
-    return <span title={iso}>{text}</span>;
+    return (
+        <time dateTime={iso} title={iso} className="d-block">
+            {text.date}
+            <span className="d-block small text-secondary">{text.time}</span>
+        </time>
+    );
 }
 
-function carName(car: string | null) {
-    return car ? car.replaceAll('_', ' ') : '—';
+/** The page links: the first and last, and two either side of this one. */
+function Pages({ page, pages }: { page: number; pages: number }) {
+    if (pages <= 1) return null;
+    const shown = [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, pages])]
+        .filter((number) => number >= 1 && number <= pages)
+        .sort((a, b) => a - b);
+    const href = (number: number) => (number === 1 ? '/matches' : `/matches?page=${number}`);
+    return (
+        <nav aria-label="Match history pages" className="mt-3">
+            <ul className="pagination pagination-sm flex-wrap mb-0">
+                <li className={`page-item ${page <= 1 ? 'disabled' : ''}`}>
+                    {page <= 1 ? (
+                        <span className="page-link">Newer</span>
+                    ) : (
+                        <Link className="page-link" href={href(page - 1)} rel="prev">
+                            Newer
+                        </Link>
+                    )}
+                </li>
+                {shown.map((number, index) => (
+                    <Fragment key={number}>
+                        {index > 0 && number - shown[index - 1] > 1 && (
+                            <li className="page-item disabled">
+                                <span className="page-link">…</span>
+                            </li>
+                        )}
+                        <li className={`page-item ${number === page ? 'active' : ''}`}>
+                            <Link
+                                className="page-link"
+                                href={href(number)}
+                                aria-current={number === page ? 'page' : undefined}
+                            >
+                                {number}
+                            </Link>
+                        </li>
+                    </Fragment>
+                ))}
+                <li className={`page-item ${page >= pages ? 'disabled' : ''}`}>
+                    {page >= pages ? (
+                        <span className="page-link">Older</span>
+                    ) : (
+                        <Link className="page-link" href={href(page + 1)} rel="next">
+                            Older
+                        </Link>
+                    )}
+                </li>
+            </ul>
+        </nav>
+    );
 }
 
-export default function Matches({ matches }: { matches: Match[] }) {
+export default function Matches({
+    matches,
+    total,
+    page,
+    pages,
+}: {
+    matches: Match[];
+    /** Null from a game server older than paging: then only this page is known. */
+    total: number | null;
+    page: number;
+    pages: number | null;
+}) {
     return (
         <Layout title="Match history" wide>
             <p className="text-secondary">
-                Recent races started on this server. Map, mode and cars are read from the race traffic the server
+                Races started on this server, newest first. Map, mode and cars are read from the race traffic the server
                 relays; no player addresses are ever shown.
             </p>
             <p>
@@ -88,15 +162,16 @@ export default function Matches({ matches }: { matches: Match[] }) {
                                     <Users size={14} className="me-1" aria-hidden />
                                     Players
                                 </th>
-                                <th>Host</th>
                                 <th>Replay</th>
                             </tr>
                         </thead>
                         <tbody>
                             {matches.length === 0 && (
                                 <tr>
-                                    <td colSpan={6} className="text-center text-secondary py-4">
-                                        No races have been started yet.
+                                    <td colSpan={5} className="text-center text-secondary py-4">
+                                        {page > 1
+                                            ? 'There are no matches on this page.'
+                                            : 'No races have been started yet.'}
                                     </td>
                                 </tr>
                             )}
@@ -105,11 +180,9 @@ export default function Matches({ matches }: { matches: Match[] }) {
                                     <td className="text-nowrap">
                                         <When iso={match.startedAt} />
                                     </td>
-                                    <td>
-                                        <Badge color="info" pill>
-                                            {modeName(match.mode)}
-                                        </Badge>
-                                        <div className="small text-secondary mt-1">
+                                    <td className="text-nowrap">
+                                        <Mode mode={match.mode} />
+                                        <div className="small text-secondary">
                                             {match.visibility === 1
                                                 ? 'Public'
                                                 : match.visibility === 2
@@ -117,25 +190,44 @@ export default function Matches({ matches }: { matches: Match[] }) {
                                                   : 'Unknown'}
                                         </div>
                                     </td>
-                                    <td>{trackName(match.track)}</td>
+                                    <td className="text-nowrap">
+                                        {match.track === null ? (
+                                            <span className="text-secondary">Unknown</span>
+                                        ) : (
+                                            trackName(match.track)
+                                        )}
+                                    </td>
                                     <td>
                                         <div className="d-flex flex-wrap gap-2">
                                             {match.players.map((player) => (
-                                                <span key={player.pid} className="text-nowrap">
+                                                <span
+                                                    key={player.pid}
+                                                    className="d-inline-flex align-items-center gap-1 text-nowrap"
+                                                >
+                                                    {player.name === match.host && (
+                                                        <span title="Host" className="d-inline-flex text-warning">
+                                                            <Crown size={14} aria-label="Host" />
+                                                        </span>
+                                                    )}
                                                     <strong>{player.name}</strong>
+                                                    <span className="text-secondary small">·</span>
                                                     <span className="text-secondary small">
-                                                        {' '}
-                                                        · {carName(player.car)}
+                                                        <CarName id={player.car} size={18} />
                                                     </span>
                                                 </span>
                                             ))}
                                         </div>
                                     </td>
-                                    <td className="text-nowrap">{match.host}</td>
                                     <td className="text-nowrap">
                                         {match.hasReplay ? (
-                                            <span className="d-inline-flex align-items-center gap-3">
-                                                <Link href={`/matches/${match.id}`}>Watch</Link>
+                                            <span className="d-flex flex-column gap-1">
+                                                <Link
+                                                    href={`/matches/${match.id}`}
+                                                    className="d-inline-flex align-items-center gap-1"
+                                                >
+                                                    <Play size={14} aria-hidden />
+                                                    Watch
+                                                </Link>
                                                 <a
                                                     href={`/matches/${match.id}/replay.json`}
                                                     download
@@ -156,9 +248,10 @@ export default function Matches({ matches }: { matches: Match[] }) {
                     </Table>
                 </CardBody>
             </Card>
+            {pages !== null && <Pages page={page} pages={pages} />}
             <p className="small text-secondary mt-3 mb-0">
-                The latest {matches.length} matches. Replays are stored privately; the viewer and the downloads only
-                hold decoded car frames and race events, never the raw race traffic.
+                {total !== null ? `${total} matches in all. ` : ''}Replays are stored privately; the viewer and the
+                downloads only hold decoded car frames and race events, never the raw race traffic.
             </p>
         </Layout>
     );

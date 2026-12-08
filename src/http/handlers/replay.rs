@@ -28,24 +28,34 @@ pub async fn show(Params(id): Params<String>, Query(CellQuery { cell }): Query<C
     Ok(inertia::render("Replay", props! { replay }))
 }
 
-/// The downloadable replay: what the viewer receives, marked with its format, so the replay
-/// player (`resources/js/lib/replayFile.ts`) can open it again. The raw `.race` file is never
+/// The downloadable replay: what the viewer receives, marked with its format and version, so the
+/// replay player (`resources/js/lib/replayFile.ts`) can open it again. Each file carries its whole
+/// JSON Schema, so it stays readable without this site. The raw `.race` file is never
 /// served: besides car updates it holds the games' join messages, station addresses included.
 #[derive(Serialize)]
 struct ReplayFile<'a> {
     format: &'static str,
     version: u32,
+    schema: serde_json::Value,
     #[serde(flatten)]
     replay: &'a game_api::Replay,
 }
 
 pub const FORMAT: &str = "splitsecpclive-replay";
+/// Bumped, with a new schema file, when readers of the last version could misread a file.
+pub const VERSION: u32 = 1;
+
+/// `resources/schemas/replay-v1.json`, built in.
+pub fn schema() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../../resources/schemas/replay-v1.json")).expect("the replay schema is JSON")
+}
 
 pub async fn download(Params(id): Params<String>) -> laravel::Result<Download> {
     let (id, replay) = decoded(&id, None).await?;
     let file = ReplayFile {
         format: FORMAT,
-        version: 1,
+        version: VERSION,
+        schema: schema(),
         replay: &replay,
     };
     let json = serde_json::to_string(&file).map_err(std::io::Error::other)?;

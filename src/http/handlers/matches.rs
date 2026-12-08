@@ -1,15 +1,34 @@
 //! The public match history page: what was played, with whom and in what car.
-//! The game server owns the rows; the page gets them over its private API.
+//! The game server owns the rows; the page gets them over its private API, one page at a time.
 
 use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
 
 use crate::game_api;
 
-pub async fn show() -> laravel::Result<Page> {
-    let matches = game_api::matches(50).await.map_err(|error| {
-        tracing::warn!("Game API: {}", error.message());
-        std::io::Error::other("The game server is unavailable. Please try again later.")
-    })?;
+/// Matches on one page.
+pub const PER_PAGE: u32 = 25;
 
-    Ok(inertia::render("Matches", props! { matches }))
+#[laravel::query]
+pub struct PageQuery {
+    page: Option<u32>,
+}
+
+pub async fn show(Query(PageQuery { page }): Query<PageQuery>) -> laravel::Result<Page> {
+    // Far past any real history; keeps the offset in range.
+    let page = page.unwrap_or(1).clamp(1, 10_000);
+    let listed = game_api::matches(PER_PAGE, (page - 1) * PER_PAGE)
+        .await
+        .map_err(|error| {
+            tracing::warn!("Game API: {}", error.message());
+            std::io::Error::other("The game server is unavailable. Please try again later.")
+        })?;
+    let pages = listed
+        .total
+        .map(|total| (total.max(0) as u32).div_ceil(PER_PAGE).max(1));
+
+    Ok(inertia::render(
+        "Matches",
+        props! { matches => listed.matches, total => listed.total, page, pages },
+    ))
 }

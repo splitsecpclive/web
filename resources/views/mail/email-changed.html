@@ -1,0 +1,13 @@
+{% extends "laravel::mail.message" %}
+
+{% block content %}
+    <h1>Your email was changed</h1>
+    <p>
+        Hello {{ name }}, the email on your {{ app_name }} account was
+        {% if removed %}removed{% else %}changed to another address{% endif %}. This address no longer gets
+        password resets or account notices.
+    </p>
+    <p>
+        If you did not do this, sign in and change your password, then set your email again on the Security page.
+    </p>
+{% endblock %}

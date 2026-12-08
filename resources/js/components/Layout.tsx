@@ -1,6 +1,6 @@
 import { usePage } from '@inertiajs/react';
 import { CircleCheck, Eye, EyeOff } from 'lucide-react';
-import { useState } from 'react';
+import { Children, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     Alert,
@@ -26,9 +26,12 @@ export default function Layout({
     title,
     children,
     wide = false,
+    container = false,
     heading = true,
 }: {
     title: string;
+    /** Bootstrap's own container width, for pages of cards side by side (see `SectionGrid`). */
+    container?: boolean;
     /** False when the page puts the title in its own place, such as inside a card. */
     heading?: boolean;
     children: ReactNode;
@@ -40,7 +43,10 @@ export default function Layout({
         <div className="position-relative d-flex flex-column min-vh-100 overflow-hidden bg-black">
             <Backdrop motion={false} />
             <SiteNav />
-            <Container tag="main" className={`page page-glass py-4 position-relative ${wide ? 'page-wide' : ''}`}>
+            <Container
+                tag="main"
+                className={`${container ? '' : 'page'} page-glass py-4 position-relative ${wide ? 'page-wide' : ''}`}
+            >
                 {heading && <h1 className="h3 mb-4">{title}</h1>}
                 {status && (
                     <Alert color="success" fade={false} className="d-flex align-items-center gap-2">
@@ -52,6 +58,19 @@ export default function Layout({
                 <Disclaimer className="border-top mt-4 pt-3 mb-2 text-secondary" />
                 <Credit className="text-secondary" />
             </Container>
+        </div>
+    );
+}
+
+/** Sections two to a row from `lg` up, one below; cards in a row share their height. */
+export function SectionGrid({ children }: { children: ReactNode }) {
+    return (
+        <div className="section-grid row row-cols-1 row-cols-lg-2 g-3 mb-3">
+            {Children.toArray(children).map((child, index) => (
+                <div key={index} className="col">
+                    {child}
+                </div>
+            ))}
         </div>
     );
 }
@@ -72,7 +91,8 @@ export function Section({ title, icon, children }: { title: string; icon: ReactN
 
 /** A labelled input. A password gets a button that shows what was typed, instead of a second field to repeat it. */
 export function Field({ label, error, ...input }: InputProps & { label: string; name: string; error?: string }) {
-    const id = `field-${input.name}-${label.replaceAll(/\W+/g, '-')}`;
+    // Unique on the page, which can hold several forms with the same field (a password to confirm each).
+    const id = useId();
     const [shown, setShown] = useState(false);
 
     if (input.type !== 'password') {

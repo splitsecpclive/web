@@ -229,6 +229,8 @@ pub async fn show(user: Authenticated<User>, session: Session) -> laravel::Resul
             hasPassword => user.password.is_some(),
             // Typed again to delete the account.
             username => user.name.clone(),
+            // Decrypted for this page only, to show and edit.
+            email => user.email.as_deref().map(|email| email.to_string()),
             confirmWith => crate::http::handlers::account::confirm_with(&user).await?,
             enabled => settings.totp_enabled,
             setup,

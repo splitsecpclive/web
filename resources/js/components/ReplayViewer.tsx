@@ -4,6 +4,7 @@ import { Button, Card, CardBody, Input, Label } from 'reactstrap';
 
 import { trackById } from '../lib/tracks';
 import type { Frame, Replay, ReplayEvent } from '../lib/replayFile';
+import CarName from './CarName';
 import Replay3D from './Replay3D';
 import type { CameraMode } from './Replay3D';
 import TileMap from './TileMap';
@@ -80,9 +81,9 @@ function fillGaps(frames: Frame[], start: number, end: number): Frame[] {
     return out;
 }
 
-/** One event line, using the game's car numbers. */
-function EventText({ event }: { event: ReplayEvent }) {
-    const name = (number: number) => <span className="text-secondary">Car {number}</span>;
+/** One event line: each car by its driver's name when the replay says who drove it, else by the game's car number. */
+function EventText({ event, drivers }: { event: ReplayEvent; drivers: Map<number, string> }) {
+    const name = (number: number) => <span className="text-secondary">{drivers.get(number) ?? `Car ${number}`}</span>;
     switch (event.kind) {
         case 'powerplay':
             return <>{name(event.car)} fired a power play</>;
@@ -158,6 +159,17 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
         return map;
     }, [replay.cars]);
 
+    // Who drove each car number: `cars` names the PID of the game that sent its updates.
+    const drivers = useMemo(() => {
+        const names = new Map(replay.players.map((player) => [player.pid, player.name]));
+        const map = new Map<number, string>();
+        for (const car of replay.cars ?? []) {
+            const name = names.get(car.sender);
+            if (name) map.set(car.number, name);
+        }
+        return map;
+    }, [replay.cars, replay.players]);
+
     const cars = useMemo(() => {
         const grouped = new Map<number, Frame[]>();
         for (const frame of frames) {
@@ -175,11 +187,11 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
                     number,
                     frames: filled,
                     color: colorForCar(car),
-                    name: `Car ${number}`,
+                    name: drivers.get(number) ?? `Car ${number}`,
                 };
             })
             .sort((a, b) => a.number - b.number);
-    }, [frames, carNumbers, timelineStart, timelineEnd]);
+    }, [frames, carNumbers, drivers, timelineStart, timelineEnd]);
 
     const vehicles = useMemo(
         () =>
@@ -281,10 +293,18 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
                     : `Race telemetry from ${track ? track.name : 'an unknown track'}. There is no reconstructed map for this track yet, so the cars cannot be placed in 3D; the timeline, the raw grid and the race events are below.`}
             </p>
             {replay.players.length > 0 && (
-                <p className="text-secondary small">
-                    Players in this replay: {replay.players.map((player) => player.name).join(', ')}. The replay does
-                    not record which car each player drove, so cars are labelled by the game&apos;s car number.
-                </p>
+                <div className="d-flex flex-wrap align-items-center gap-3 mb-3 small">
+                    <span className="text-secondary">Players:</span>
+                    {replay.players.map((player) => (
+                        <span key={player.pid} className="d-inline-flex align-items-center gap-1 text-nowrap">
+                            <strong>{player.name}</strong>
+                            <span className="text-secondary">·</span>
+                            <span className="text-secondary">
+                                <CarName id={player.car} size={18} />
+                            </span>
+                        </span>
+                    ))}
+                </div>
             )}
             {trackModel ? (
                 <Card className="mb-3">
@@ -520,7 +540,7 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
                                                 </button>
                                             </td>
                                             <td>
-                                                <EventText event={event} />
+                                                <EventText event={event} drivers={drivers} />
                                             </td>
                                         </tr>
                                     ))}

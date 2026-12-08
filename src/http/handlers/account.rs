@@ -1,4 +1,4 @@
-//! The user's own data: downloading all of it, deleting a game account, and deleting the whole
+//! The user's own data: changing the username or email, downloading all of it, deleting a game account, and deleting the whole
 //! account. Deleting the account only schedules it: the user is signed out, `delete_after` is set
 //! 14 days ahead and, if the account has an email, a link to keep it is sent. Signing in again
 //! shows the scheduled deletion and lets them cancel it. The hourly [`purge`] then removes it: the
@@ -9,6 +9,7 @@ use laravel::auth::{Auth, Authenticated};
 use laravel::http::Download;
 use laravel::inertia::{self, props};
 use laravel::mail;
+use laravel::model::update;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::session::Session;
@@ -19,7 +20,7 @@ use laravel::{crypt, db};
 
 use crate::game_api;
 use crate::http::handlers::{auth as auth_handlers, dashboard, passkeys, two_factor};
-use crate::mail::DeletionScheduled;
+use crate::mail::{DeletionScheduled, EmailChanged};
 use crate::models::User;
 
 /// How long a deleted account can still be restored.
@@ -31,6 +32,32 @@ pub struct DeleteAccount {
     /// The username, typed again, so no stray click deletes an account.
     #[validate(required)]
     confirm_name: String,
+    password: Option<String>,
+    code: Option<String>,
+    passkey: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct Rename {
+    /// The same rule as at sign-up.
+    #[validate(
+        required,
+        regex(r"\A[A-Za-z0-9 _-]{2,32}\z").message("Use 2 to 32 letters, digits, spaces, dashes or underscores.")
+    )]
+    name: String,
+    password: Option<String>,
+    code: Option<String>,
+    passkey: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ChangeEmail {
+    /// Blank removes it.
+    #[transform(lowercase)]
+    #[validate(email)]
+    email: Option<String>,
     password: Option<String>,
     code: Option<String>,
     passkey: Option<String>,
@@ -210,6 +237,101 @@ pub async fn delete_game_account(
 /// The date an account scheduled for deletion goes, for people.
 fn day(moment: Timestamp) -> String {
     moment.strftime("%B %-d, %Y").to_string()
+}
+
+/// A new username, which signs in from then on. Free in any case, like at sign-up, except that the
+/// user's own name may change case.
+pub async fn rename(
+    Authenticated(mut user): Authenticated<User>,
+    auth: Auth<User>,
+    session: Session,
+    form: ValidRequest<Rename>,
+) -> laravel::Result<Redirect> {
+    let name = form.name.trim().to_string();
+    if name == user.name {
+        invalid!(name => "That is already your username.");
+    }
+    let user_id = user.id as i64;
+    let taken = User::query()
+        .filter(db::raw!("lower(name) = lower({name}) AND id <> {user_id}"))
+        .exists()
+        .await?;
+    if taken {
+        invalid!(name => "That username is taken.");
+    }
+    confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
+    update!(user { name: &name }).await?;
+    tracing::info!("Account {user_id} renamed");
+    Ok(redirect!(two_factor::show).with("status", format!("Your username is now {name}.")))
+}
+
+/// A new email for password resets and account notices, or none. The old address, if any, is told,
+/// so a change made by someone else does not go unnoticed; the new one is not named in that mail.
+pub async fn change_email(
+    Authenticated(mut user): Authenticated<User>,
+    auth: Auth<User>,
+    session: Session,
+    form: ValidRequest<ChangeEmail>,
+) -> laravel::Result<Redirect> {
+    let email = form
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|email| !email.is_empty())
+        .map(str::to_string);
+    let hash = email.as_deref().map(User::hash_email);
+    if hash == user.email_hash {
+        invalid!(email => if email.is_some() { "That is already your email." } else { "Your account has no email." });
+    }
+    let user_id = user.id as i64;
+    if let Some(hash) = &hash {
+        let taken = User::query()
+            .filter(User::email_hash.eq(hash.clone()))
+            .filter(db::raw!("id <> {user_id}"))
+            .exists()
+            .await?;
+        if taken {
+            invalid!(email => "That email is already used by another account.");
+        }
+    }
+    confirm_identity(
+        &auth,
+        &session,
+        &user,
+        form.password.as_deref(),
+        form.code.as_deref(),
+        form.passkey.as_deref(),
+    )
+    .await?;
+
+    let old = user.email.as_deref().map(|email| email.to_string());
+    update!(user {
+        email: email.as_deref(),
+        email_hash: hash.as_deref()
+    })
+    .await?;
+    if let Some(old) = old {
+        let mail = EmailChanged {
+            name: user.name.clone(),
+            removed: email.is_none(),
+        };
+        mail::to((old.as_str(), user.name.as_str())).queue(mail).await?;
+    }
+    tracing::info!("Account {user_id} changed its email");
+    let message = if email.is_some() {
+        "Your email is changed."
+    } else {
+        "Your email is removed."
+    };
+    Ok(redirect!(two_factor::show).with("status", message))
 }
 
 /// Schedules the account for deletion and signs the user out everywhere.

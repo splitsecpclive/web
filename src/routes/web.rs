@@ -60,6 +60,8 @@ pub fn routes(route: &mut Router) {
         route.post("/security/password", auth::set_password);
         route.get("/account/data", account::data);
         route.post("/account/delete", account::destroy);
+        route.post("/account/username", account::rename);
+        route.post("/account/email", account::change_email);
         route.post("/passkeys/options", passkeys::registration_options);
         route.post("/passkeys", passkeys::register);
         route.post("/passkeys/remove", passkeys::remove);

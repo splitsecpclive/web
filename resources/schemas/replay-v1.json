@@ -1,0 +1,142 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "splitsecpclive replay, version 1",
+    "description": "One Split/Second match as decoded by the splitsecpclive game server from the race traffic it tunnelled: the players, every car position update and the race events. Never a raw packet or a network address. Every downloaded replay carries this schema under `schema`, so the file can be read without the website.",
+    "type": "object",
+    "required": ["format", "version", "id", "cell", "players", "frames"],
+    "properties": {
+        "format": { "const": "splitsecpclive-replay", "description": "Marks the file as a splitsecpclive replay." },
+        "version": {
+            "const": 1,
+            "description": "The version of this layout. A change that readers of version 1 could misread gets a new number and a new schema."
+        },
+        "schema": { "type": "object", "description": "This schema." },
+        "id": { "type": "integer", "description": "The match's number on the server that recorded it." },
+        "cell": {
+            "type": "number",
+            "minimum": 0,
+            "description": "The game sends positions as half-floats that wrap within a cell; this is the cell size the server used to unwrap them into the positions below. 0 means they were left raw."
+        },
+        "track": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "maximum": 14,
+            "description": "The track byte the host's game sent, 0 to 14; null or absent when it never did."
+        },
+        "players": {
+            "type": "array",
+            "description": "Everyone who took part, as signed in at the time.",
+            "items": {
+                "type": "object",
+                "required": ["pid", "name"],
+                "properties": {
+                    "pid": { "type": "integer", "description": "The game account's player ID on that server." },
+                    "name": {
+                        "type": "string",
+                        "description": "The game account's name then. Deleted accounts read `Deleted #` and their PID."
+                    },
+                    "car": {
+                        "type": ["string", "null"],
+                        "description": "The car's model name as the game sent it, such as `Musclecar_...`; null when unknown."
+                    }
+                }
+            }
+        },
+        "frames": {
+            "type": "array",
+            "description": "Car position updates in the order they arrived.",
+            "items": {
+                "type": "object",
+                "required": ["t", "sender", "car", "x", "y", "z", "steering", "place", "extra"],
+                "properties": {
+                    "t": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Milliseconds since the recording started."
+                    },
+                    "sender": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The PID (see `players`) of the game that sent the update."
+                    },
+                    "car": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The car's object ID in the game's messages (see `cars` for its car number)."
+                    },
+                    "x": { "type": "number", "description": "Position, in the game's world units." },
+                    "y": { "type": "number", "description": "Position, in the game's world units (height)." },
+                    "z": { "type": "number", "description": "Position, in the game's world units." },
+                    "steering": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255,
+                        "description": "The steering byte from the update."
+                    },
+                    "place": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255,
+                        "description": "The race position byte from the update."
+                    },
+                    "extra": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255,
+                        "description": "The last car-state byte of the update, not yet understood."
+                    }
+                }
+            }
+        },
+        "events": {
+            "type": "array",
+            "description": "Race events decoded from the traffic; absent in replays decoded before events were.",
+            "items": {
+                "type": "object",
+                "required": ["t", "kind", "car"],
+                "properties": {
+                    "t": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Milliseconds since the recording started."
+                    },
+                    "kind": { "enum": ["powerplay", "wreck", "reset", "takedown"] },
+                    "car": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7,
+                        "description": "The game's car number (0 to 7) the event happened to."
+                    },
+                    "by": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7,
+                        "description": "The car number that caused it, when the game says."
+                    }
+                }
+            }
+        },
+        "cars": {
+            "type": "array",
+            "description": "Which object ID in `frames` is which car number.",
+            "items": {
+                "type": "object",
+                "required": ["number", "object", "sender"],
+                "properties": {
+                    "number": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7,
+                        "description": "The game's car number."
+                    },
+                    "object": { "type": "integer", "minimum": 0, "description": "The object ID the updates carry." },
+                    "sender": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The PID of the game that drives it, as in `frames`."
+                    }
+                }
+            }
+        }
+    }
+}

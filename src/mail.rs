@@ -11,3 +11,12 @@ pub struct DeletionScheduled {
     pub date: String,
     pub url: String,
 }
+
+/// Sent to the old address when a user changes or removes their email.
+#[derive(Mailable)]
+#[mail(subject = "Your email was changed")]
+pub struct EmailChanged {
+    pub name: String,
+    /// True when no new address was set.
+    pub removed: bool,
+}

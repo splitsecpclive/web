@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { ReplayFileError, parseReplayFile } from './replayFile';
+import schema from '../../schemas/replay-v1.json';
+import { REPLAY_FORMAT, REPLAY_VERSION, ReplayFileError, parseReplayFile } from './replayFile';
 
 const FRAME = { t: 0, sender: 5000, car: 7, x: 1, y: 2, z: 3, steering: 127, place: 2, extra: 0 };
 
@@ -18,7 +19,24 @@ const file = (extra: Record<string, unknown> = {}) =>
         ...extra,
     });
 
+describe('the replay schema', () => {
+    it('is the version and format the reader opens', () => {
+        expect(schema.properties.format.const).toBe(REPLAY_FORMAT);
+        expect(schema.properties.version.const).toBe(REPLAY_VERSION);
+    });
+
+    it('requires only what a downloaded file has', () => {
+        const sample = JSON.parse(file()) as Record<string, unknown>;
+        for (const key of schema.required) expect(sample).toHaveProperty(key);
+        for (const key of schema.properties.frames.items.required) expect(FRAME).toHaveProperty(key);
+    });
+});
+
 describe('parseReplayFile', () => {
+    it('opens a file that carries its schema', () => {
+        expect(parseReplayFile(file({ schema })).id).toBe(12);
+    });
+
     it('reads a downloaded replay', () => {
         const replay = parseReplayFile(file());
         expect(replay.id).toBe(12);
