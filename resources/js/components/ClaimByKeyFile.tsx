@@ -74,7 +74,12 @@ export default function ClaimByKeyFile({ steamId: linked, steamName, backOnAir }
                 onChange={(event) => void choose(event.target.files?.[0])}
             />
             <p className="small text-secondary">
-                The patch uses your Steam account too, so link it above first, with the account you play on.
+                Back on Air makes your game password from this file and the Steam account the game ran under, so the
+                website needs both to work it out.{' '}
+                {linked
+                    ? `It uses the Steam account linked in the Steam section${steamName ? `, ${steamName}` : ''}.`
+                    : 'Link the Steam account you play on in the Steam section first.'}{' '}
+                Once the game account is linked, it no longer depends on Steam.
             </p>
             <FormGroup check>
                 <Input
@@ -87,8 +92,13 @@ export default function ClaimByKeyFile({ steamId: linked, steamName, backOnAir }
                     }}
                 />
                 <Label check for="no-steam">
-                    The patch found no Steam account on my computer
+                    I play without Steam on that computer
                 </Label>
+                <div className="form-text">
+                    Only if Steam was never installed or signed in there (a copy run without Steam, or a Wine prefix
+                    without it): Back on Air then uses no Steam account. Its log, <code>splitsecond-patch.log</code> in
+                    the game folder, says <code>SteamID not found</code> on the line starting <code>[online]</code>.
+                </div>
             </FormGroup>
             {backOnAir && (
                 <>

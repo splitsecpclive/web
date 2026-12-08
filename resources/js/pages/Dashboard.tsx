@@ -3,7 +3,7 @@ import { Ban, Gamepad2, KeyRound, Link2, Plus, RefreshCw, Trash2, Unlink, Users 
 import { useState } from 'react';
 import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
 
-import { siDiscord } from 'simple-icons';
+import { siDiscord, siSteam } from 'simple-icons';
 
 import BrandIcon from '../components/BrandIcon';
 import ClaimByKeyFile from '../components/ClaimByKeyFile';
@@ -217,9 +217,14 @@ export default function Dashboard({
                     )}
                 </Section>
 
-                <Section title="Link a Back on Air account" icon={<KeyRound size={20} aria-hidden />}>
+                <Section title="Steam" icon={<BrandIcon icon={siSteam} size={20} />}>
+                    <p className="small text-secondary">
+                        Sign in to the website with your Steam account. Only its ID and your public profile&apos;s name
+                        and picture are kept. Linking a Back on Air account needs it once; after that it is only for
+                        signing in.
+                    </p>
                     {steamId ? (
-                        <div className={`${row} mb-3`}>
+                        <div className={row}>
                             <a
                                 href={`https://steamcommunity.com/profiles/${steamId}`}
                                 className="d-inline-flex align-items-center gap-2"
@@ -248,11 +253,14 @@ export default function Dashboard({
                         </div>
                     ) : (
                         // A full page load: it leaves for Steam.
-                        <a href="/steam/redirect" className={`btn btn-outline-light mb-3 ${iconButton}`}>
+                        <a href="/steam/redirect" className={`btn btn-outline-light ${iconButton}`}>
                             <Link2 size={16} aria-hidden />
                             Link your Steam account
                         </a>
                     )}
+                </Section>
+
+                <Section title="Link a Back on Air account" icon={<KeyRound size={20} aria-hidden />}>
                     <ClaimByKeyFile
                         key={steamId}
                         steamId={steamId ?? ''}
