@@ -133,7 +133,16 @@
                     "sender": {
                         "type": "integer",
                         "minimum": 0,
-                        "description": "The PID of the game that drives it, as in `frames`."
+                        "description": "The PID of the game that runs the car, as in `frames`: its player's car or one of its AI cars. Not who drives it."
+                    },
+                    "driver": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The PID of the player who drives it, when the games said so. Absent for an AI car and when not known: in a rematch the host does not say which of its cars is its player's."
+                    },
+                    "ai": {
+                        "type": "boolean",
+                        "description": "True when the car is known to be an AI car; false also when that is not known."
                     }
                 }
             }

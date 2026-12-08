@@ -32,7 +32,12 @@ export interface ReplayEvent {
 export interface ReplayCar {
     number: number;
     object: number;
+    /** The game that runs the car: its player's car or one of its AI cars. */
     sender: number;
+    /** Who drives it, only when the games said so. */
+    driver?: number;
+    /** Known to be an AI car. */
+    ai?: boolean;
 }
 
 export interface Replay {
@@ -137,6 +142,8 @@ export function parseReplayFile(text: string): Replay {
             number: number(car.number, 'car'),
             object: number(car.object, 'car'),
             sender: number(car.sender, 'car'),
+            ...(car.driver === undefined || car.driver === null ? {} : { driver: number(car.driver, 'car') }),
+            ...(car.ai === true ? { ai: true } : {}),
         };
     });
 

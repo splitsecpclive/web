@@ -126,7 +126,14 @@ pub struct ReplayEvent {
 pub struct ReplayCar {
     pub number: u8,
     pub object: u32,
+    /// The game that runs the car: its player's or one of its AI cars.
     pub sender: u32,
+    /// Who drives it, only when the games said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<u32>,
+    /// Known to be an AI car.
+    #[serde(default)]
+    pub ai: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

@@ -41,14 +41,22 @@ function segmentsOf(frames: Frame[]): Segment[] {
 
     for (const frame of sorted) {
         if (current.length && frame.t - current[current.length - 1].t > 5000) {
-            segments.push({ start: current[0].t, end: current[current.length - 1].t, frames: current });
+            segments.push({
+                start: current[0].t,
+                end: current[current.length - 1].t,
+                frames: current,
+            });
             current = [];
         }
         current.push(frame);
     }
 
     if (current.length) {
-        segments.push({ start: current[0].t, end: current[current.length - 1].t, frames: current });
+        segments.push({
+            start: current[0].t,
+            end: current[current.length - 1].t,
+            frames: current,
+        });
     }
     return segments;
 }
@@ -159,13 +167,15 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
         return map;
     }, [replay.cars]);
 
-    // Who drove each car number: `cars` names the PID of the game that sent its updates.
+    // Who drove each car number. Only `driver` says so: each game sends its
+    // player's car and its AI cars alike, so the sender is not the driver.
     const drivers = useMemo(() => {
         const names = new Map(replay.players.map((player) => [player.pid, player.name]));
         const map = new Map<number, string>();
         for (const car of replay.cars ?? []) {
-            const name = names.get(car.sender);
+            const name = car.driver === undefined ? undefined : names.get(car.driver);
             if (name) map.set(car.number, name);
+            else if (car.ai) map.set(car.number, `AI ${car.number}`);
         }
         return map;
     }, [replay.cars, replay.players]);
@@ -223,7 +233,11 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
             if (event.kind === 'wreck') {
                 open.set(event.car, event.t);
             } else if (event.kind === 'reset' && open.has(event.car)) {
-                list.push({ car: event.car, start: open.get(event.car) as number, end: event.t });
+                list.push({
+                    car: event.car,
+                    start: open.get(event.car) as number,
+                    end: event.t,
+                });
                 open.delete(event.car);
             }
         }

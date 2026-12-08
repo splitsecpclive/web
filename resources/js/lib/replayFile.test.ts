@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest';
 import schema from '../../schemas/replay-v1.json';
 import { REPLAY_FORMAT, REPLAY_VERSION, ReplayFileError, parseReplayFile } from './replayFile';
 
-const FRAME = { t: 0, sender: 5000, car: 7, x: 1, y: 2, z: 3, steering: 127, place: 2, extra: 0 };
+const FRAME = {
+    t: 0,
+    sender: 5000,
+    car: 7,
+    x: 1,
+    y: 2,
+    z: 3,
+    steering: 127,
+    place: 2,
+    extra: 0,
+};
 
 const file = (extra: Record<string, unknown> = {}) =>
     JSON.stringify({
@@ -45,9 +55,29 @@ describe('parseReplayFile', () => {
         expect(replay.events).toEqual([{ t: 5, kind: 'takedown', car: 1, by: 0 }]);
     });
 
+    it('keeps who drives a car only when the file says so', () => {
+        const replay = parseReplayFile(
+            file({
+                cars: [
+                    { number: 0, object: 7, sender: 5000, driver: 5000, ai: false },
+                    { number: 2, object: 8, sender: 5000, ai: true },
+                    { number: 4, object: 9, sender: 5000 },
+                ],
+            }),
+        );
+        expect(replay.cars).toEqual([
+            { number: 0, object: 7, sender: 5000, driver: 5000 },
+            { number: 2, object: 8, sender: 5000, ai: true },
+            { number: 4, object: 9, sender: 5000 },
+        ]);
+    });
+
     it('keeps only the fields the viewer uses', () => {
         const replay = parseReplayFile(
-            file({ frames: [{ ...FRAME, packet: 'ff00' }], station: 'prudp:/address=1.2.3.4' }),
+            file({
+                frames: [{ ...FRAME, packet: 'ff00' }],
+                station: 'prudp:/address=1.2.3.4',
+            }),
         );
         expect(replay.frames[0]).toEqual(FRAME);
         expect(JSON.stringify(replay)).not.toContain('1.2.3.4');
