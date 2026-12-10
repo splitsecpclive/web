@@ -1,0 +1,3 @@
+minimumReleaseAge: 20160 # minutes = 14 days
+allowBuilds:
+    esbuild: false

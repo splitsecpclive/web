@@ -7,12 +7,12 @@
 # The frontend is the same for every architecture, so it is built on the builder's own.
 FROM --platform=$BUILDPLATFORM node:24-trixie-slim AS frontend
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile
 COPY vite.config.ts tsconfig.json ./
 COPY resources resources
 COPY public public
-RUN npm run build
+RUN pnpm run build
 
 FROM rust:1-trixie AS backend
 WORKDIR /app

@@ -1,10 +1,9 @@
 """Makes the picture shown when a link to the site is shared (public/og-image.jpg).
 
-Usage, from web/: python scripts/og_image.py BOLD_FONT REGULAR_FONT
-(TrueType files). The current one used Segoe UI: segoeuib.ttf and segoeui.ttf.
+Usage, from web/: python scripts/og_image.py
+Needs Pillow and `npm install`: the font comes from the @fontsource/instrument-sans package
+(SIL OFL), so the result does not depend on what is installed on the machine.
 """
-
-import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -14,7 +13,13 @@ CROP = (255, 0, 2445, 1150)
 LOGO = 132
 MARGIN = 56
 
-bold, regular = sys.argv[1:3]
+FONTS = "node_modules/@fontsource/instrument-sans/files/instrument-sans-latin-%d-normal.woff"
+
+
+def font(weight, size):
+    return ImageFont.truetype(FONTS % weight, size)
+
+
 picture = Image.open("resources/video/race-still-2.webp").convert("RGB").crop(CROP).resize(SIZE, Image.LANCZOS)
 
 # Darken the left, where the name goes, fading out before the middle of the plane.
@@ -30,8 +35,8 @@ picture.paste(logo, (MARGIN, MARGIN), logo)
 draw = ImageDraw.Draw(picture)
 y = MARGIN + LOGO + 28
 for text, font, colour in (
-    ("Split/Second", ImageFont.truetype(bold, 88), (255, 255, 255)),
-    ("Community Multiplayer Server", ImageFont.truetype(regular, 38), (238, 240, 243)),
+    ("Split/Second", font(700, 88), (255, 255, 255)),
+    ("Community Multiplayer Server", font(400, 38), (238, 240, 243)),
 ):
     # A soft edge keeps the letters readable over the sky.
     draw.text((MARGIN + 2, y + 2), text, font=font, fill=(0, 0, 0))

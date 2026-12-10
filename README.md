@@ -19,15 +19,15 @@ Rust 1.99 or newer is needed. The frontend is TypeScript and Vite.
 
 ```sh
 cargo build --release
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 ```
 
 ## Testing
 
 ```sh
 cargo test
-npm ci && npm run types:check
+pnpm install --frozen-lockfile && pnpm run types:check
 ```
 
 `cargo test` needs `DATABASE_URL` pointing at a PostgreSQL role with CREATEDB:
