@@ -68,7 +68,7 @@ export function modelFromRoads(roads: RoadMap, name: string | undefined, frames:
 
     const order: number[] = [];
     const seen = new Set<number>();
-    for (let node: number | undefined = start; node !== undefined && !seen.has(node); ) {
+    for (let node: number | undefined = start; node !== undefined && !seen.has(node);) {
         seen.add(node);
         order.push(node);
         const next: [number, number][] = out.get(node) ?? [];
