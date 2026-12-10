@@ -3,6 +3,7 @@ import {
     ChartColumn,
     CircleUser,
     CodeXml,
+    FileCog,
     LayoutDashboard,
     LogIn,
     LogOut,
@@ -71,6 +72,12 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
                         >
                             <Trophy size={16} aria-hidden />
                             Matches
+                        </NavLink>
+                    </NavItem>
+                    <NavItem>
+                        <NavLink href="https://save-converter.went.tf/" className="d-flex align-items-center gap-2">
+                            <FileCog size={16} aria-hidden />
+                            Save converter
                         </NavLink>
                     </NavItem>
                     <NavItem>
