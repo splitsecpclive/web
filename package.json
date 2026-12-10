@@ -13,7 +13,9 @@
         "test": "vp test run",
         "test:watch": "vp test",
         "check": "vp check",
-        "check:fix": "vp check --fix"
+        "check:fix": "vp check --fix",
+        "format": "prettier --write .",
+        "format:check": "prettier --check ."
     },
     "dependencies": {
         "@inertiajs/react": "^3.8.0",
@@ -39,6 +41,7 @@
         "laravel-vite-plugin": "^3.2.0",
         "marked": "^18.4.0",
         "nodemon": "3.1.11",
+        "prettier": "3.10.2",
         "vite-plus": "1.8.0"
     },
     "overrides": {

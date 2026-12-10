@@ -45,6 +45,7 @@ jobs:
                   DB_CONNECTION: postgres
                   DATABASE_URL: postgres://postgres@127.0.0.1:5432/laravel
             - run: npm ci && npm run types:check
+            - run: npm run format:check
 
     build:
         name: 'Build ${{ matrix.arch }}'

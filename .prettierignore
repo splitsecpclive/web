@@ -1,0 +1,9 @@
+# Same exclusions as `fmt.ignorePatterns` in vite.config.ts, plus generated and vendored output.
+**/*.md
+resources/views/**
+package-lock.json
+public/
+bootstrap/ssr/
+storage/
+target/
+node_modules/
