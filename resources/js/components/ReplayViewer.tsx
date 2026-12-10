@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, CardBody, Input, Label } from 'reactstrap';
 
 import { trackById } from '../lib/tracks';
+import { modelFromRoads } from '../lib/tracks/fromRoads';
+import type { RoadMap } from '../lib/tracks/fromRoads';
 import type { Frame, Replay, ReplayEvent } from '../lib/replayFile';
 import CarName from './CarName';
 import Replay3D from './Replay3D';
@@ -109,9 +111,15 @@ function EventText({ event, drivers }: { event: ReplayEvent; drivers: Map<number
 }
 
 /** Plays a decoded replay: the 3D view when the track has a map, the timeline, grid and events. */
-export default function ReplayViewer({ replay }: { replay: Replay }) {
+export default function ReplayViewer({ replay, roads = null }: { replay: Replay; roads?: RoadMap | null }) {
     const track = trackById(replay.track);
-    const trackModel = track?.model ?? null;
+    // A surveyed model wins; otherwise the map the server builds from every recorded match, however few.
+    const learned = useMemo(
+        () => (track?.model || !roads ? null : modelFromRoads(roads, track?.name, replay.frames)),
+        [track, roads, replay.frames],
+    );
+    const trackModel = track?.model ?? learned?.model ?? null;
+    const confidence = learned?.confidence ?? null;
     const segments = useMemo(() => segmentsOf(replay.frames), [replay.frames]);
     const frames = useMemo(() => segments.flatMap((segment) => segment.frames), [segments]);
     const segmentRanges = useMemo(
@@ -305,7 +313,7 @@ export default function ReplayViewer({ replay }: { replay: Replay }) {
         <>
             <p className="text-secondary">
                 {trackModel
-                    ? `Reconstructed 3D view of ${trackModel.name}. Each car is drawn as a continuous line along the timeline; the positions are decoded from the race tunnel, and no packets or player addresses are shown.`
+                    ? `${confidence === null ? 'Reconstructed' : 'Learned'} 3D view of ${trackModel.name}. Each car is drawn as a continuous line along the timeline; the positions are decoded from the race tunnel, and no packets or player addresses are shown.${confidence === null ? '' : ` The layout is built from the ${roads?.matches ?? 0} recorded ${roads?.matches === 1 ? 'match' : 'matches'} on this track and sharpens with every one; confidence ${Math.round(confidence * 100)}%.`}`
                     : `Race telemetry from ${track ? track.name : 'an unknown track'}. There is no reconstructed map for this track yet, so the cars cannot be placed in 3D; the timeline, the raw grid and the race events are below.`}
             </p>
             {replay.players.length > 0 && (

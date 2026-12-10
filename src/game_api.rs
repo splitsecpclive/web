@@ -328,6 +328,14 @@ pub async fn replay(id: i64, cell: f32) -> Result<Replay, Error> {
     get(&format!("/api/v1/matches/{id}/replay?cell={cell}")).await
 }
 
+/// The road map the game server has built so far for a track, as JSON (its schema belongs to the
+/// server: nodes with edges and a confidence, links, the map's own confidence). `None` until a
+/// match on that track has been folded in, or when the API cannot answer: the viewer then draws
+/// no map.
+pub async fn roads(track: i16) -> Option<serde_json::Value> {
+    get(&format!("/api/v1/tracks/{track}/roads")).await.ok()
+}
+
 #[derive(Deserialize)]
 struct NowOnly {
     now: Option<Now>,

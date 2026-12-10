@@ -25,7 +25,12 @@ async fn decoded(id: &str, cell: Option<f32>) -> laravel::Result<(i64, game_api:
 
 pub async fn show(Params(id): Params<String>, Query(CellQuery { cell }): Query<CellQuery>) -> laravel::Result<Page> {
     let (_, replay) = decoded(&id, cell).await?;
-    Ok(inertia::render("Replay", props! { replay }))
+    // The map built from every recorded match on the track, for tracks with no committed model.
+    let roads = match replay.track {
+        Some(track) => game_api::roads(track).await,
+        None => None,
+    };
+    Ok(inertia::render("Replay", props! { replay, roads }))
 }
 
 /// The downloadable replay: what the viewer receives, marked with its format and version, so the
