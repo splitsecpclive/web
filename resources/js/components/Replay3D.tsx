@@ -918,9 +918,11 @@ export default function Replay3D({
             }
             if (cameraMode === 'free') {
                 // Take the pointer: the camera then follows the mouse without a
-                // button held, and the wheel changes the move speed.
+                // button held, and the wheel changes the move speed. Where the
+                // lock never takes (Remote Desktop, some virtual machines) the
+                // same press is also a drag, so the mouse still looks around;
+                // a lock that does arrive ends the drag (onLockChange).
                 renderer.domElement.requestPointerLock()?.catch?.(() => {});
-                return;
             }
             event.preventDefault();
             dragging = true;
@@ -930,8 +932,25 @@ export default function Replay3D({
             renderer.domElement.style.cursor = 'grabbing';
         };
 
+        // Ends a drag however it was left: the button released outside the
+        // canvas or the window, the capture lost (Remote Desktop drops it), the
+        // cursor leaving the page, or the window losing focus.
+        const stopDrag = (pointerId?: number) => {
+            if (!dragging) return;
+            dragging = false;
+            if (pointerId !== undefined && renderer.domElement.hasPointerCapture?.(pointerId)) {
+                renderer.domElement.releasePointerCapture(pointerId);
+            }
+            renderer.domElement.style.cursor = 'grab';
+        };
+
         const onPointerMove = (event: PointerEvent) => {
             const locked = document.pointerLockElement === renderer.domElement;
+            // A move with no button held means the release was missed.
+            if (dragging && !locked && event.buttons === 0) {
+                stopDrag(event.pointerId);
+                return;
+            }
             if (!dragging && !locked) return;
             const dx = locked ? event.movementX : event.clientX - lastX;
             const dy = locked ? event.movementY : event.clientY - lastY;
@@ -947,11 +966,11 @@ export default function Replay3D({
             }
         };
 
-        const onPointerUp = (event: PointerEvent) => {
-            if (!dragging) return;
-            dragging = false;
-            renderer.domElement.releasePointerCapture?.(event.pointerId);
-            renderer.domElement.style.cursor = 'grab';
+        const onPointerUp = (event: PointerEvent) => stopDrag(event.pointerId);
+        const onCaptureLost = () => stopDrag();
+        const onPageLeave = (event: MouseEvent) => {
+            // Only when the cursor leaves the page itself, not a child element.
+            if (event.relatedTarget === null) stopDrag();
         };
 
         const onKeyDown = (event: KeyboardEvent) => {
@@ -977,7 +996,10 @@ export default function Replay3D({
             keys.delete(event.code);
         };
 
-        const onBlur = () => keys.clear();
+        const onBlur = () => {
+            keys.clear();
+            stopDrag();
+        };
         const onContextMenu = (event: MouseEvent) => event.preventDefault();
         const onWheel = (event: WheelEvent) => {
             if (cameraMode === 'follow') {
@@ -1006,6 +1028,9 @@ export default function Replay3D({
             if (locked) setHint(false);
         };
         document.addEventListener('pointerlockchange', onLockChange);
+        // A refused lock is not an error for the viewer: dragging looks around instead.
+        const onLockError = () => setHint(false);
+        document.addEventListener('pointerlockerror', onLockError);
 
         // Once the pointer is captured the page must not scroll at all, however
         // the wheel event is routed.
@@ -1018,6 +1043,8 @@ export default function Replay3D({
         renderer.domElement.addEventListener('pointermove', onPointerMove);
         renderer.domElement.addEventListener('pointerup', onPointerUp);
         renderer.domElement.addEventListener('pointercancel', onPointerUp);
+        renderer.domElement.addEventListener('lostpointercapture', onCaptureLost);
+        document.documentElement.addEventListener('mouseleave', onPageLeave);
         renderer.domElement.addEventListener('contextmenu', onContextMenu);
         renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
         window.addEventListener('keydown', onKeyDown);
@@ -1364,11 +1391,14 @@ export default function Replay3D({
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
             renderer.domElement.removeEventListener('pointermove', onHover);
             document.removeEventListener('pointerlockchange', onLockChange);
+            document.removeEventListener('pointerlockerror', onLockError);
             document.removeEventListener('wheel', onAnyWheel);
             readout.remove();
             tooltip.remove();
             renderer.domElement.removeEventListener('pointerup', onPointerUp);
             renderer.domElement.removeEventListener('pointercancel', onPointerUp);
+            renderer.domElement.removeEventListener('lostpointercapture', onCaptureLost);
+            document.documentElement.removeEventListener('mouseleave', onPageLeave);
             renderer.domElement.removeEventListener('contextmenu', onContextMenu);
             renderer.domElement.removeEventListener('wheel', onWheel);
             window.removeEventListener('keydown', onKeyDown);
@@ -1792,7 +1822,7 @@ export default function Replay3D({
                     ? `Following ${cars.find((car) => car.key === followKey)?.name ?? 'player'} · Drag to orbit · Scroll to zoom`
                     : locked
                       ? `Mouse looks · WASD move · Q/E down/up · Shift faster · Scroll: ${speedLabel}`
-                      : `Click to capture the mouse · WASD move · Q/E down/up · Scroll: ${speedLabel}`}
+                      : `Click to capture the mouse, or drag to look · WASD move · Q/E down/up · Scroll: ${speedLabel}`}
             </div>
         </div>
     );
