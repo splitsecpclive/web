@@ -7,11 +7,23 @@ two recorded matches (24 and 25) plus the video of match 25.
 ## Data flow
 
 ```
-match-NN.race (private)  -> replay.rs: frames + events + car numbers
-                         -> GET /api/v1/matches/NN/replay (JSON, no packets)
-                         -> web: Replay.tsx (timeline, kill feed)
-                                 Replay3D.tsx (tiles -> world, trails, camera)
+match-<uuid>.race (private) -> replay.rs: frames + events + car numbers
+                            -> GET /api/v1/matches/<uuid>/replay (JSON, no packets)
+                            -> web: Replay.tsx (timeline, kill feed)
+                                    Replay3D.tsx (tiles -> world, trails, camera)
+
+a race under way            -> racetunnel live decode (live.rs): snapshot, then batches
+                            -> GET /api/v1/matches/<uuid>/live (held polls, chained by the web)
+                            -> web: LiveReplay.tsx over SSE -> ReplayViewer in live mode,
+                               riding a short delay behind the newest frame, with the
+                               road map built from the race so far (provisional on a
+                               track nobody has raced before)
 ```
+
+Match IDs are UUIDs, so a private race's page is a capability link: public
+live races are listed on `/matches`, private ones are not listed while they
+run (their finished replay joins the public history as before). Old numeric
+`/matches/123` links resolve to the legacy UUID derived from the number.
 
 A frame is `t, sender, object, x, y, z, steering, place, extra`. `x, y, z` are
 half floats relative to the tile the car is in; `place` and `extra` identify

@@ -26,9 +26,18 @@ pub async fn show(Query(PageQuery { page }): Query<PageQuery>) -> laravel::Resul
     let pages = listed
         .total
         .map(|total| (total.max(0) as u32).div_ceil(PER_PAGE).max(1));
+    // Matches under way right now (public ones only: the game server lists
+    // nothing else). A failure here never hides the history.
+    let live_matches = match game_api::live_list().await {
+        Ok(matches) => matches,
+        Err(error) => {
+            tracing::warn!("Game API: {}", error.message());
+            Vec::new()
+        }
+    };
 
     Ok(inertia::render(
         "Matches",
-        props! { matches => listed.matches, total => listed.total, page, pages },
+        props! { matches => listed.matches, total => listed.total, page, pages, live_matches },
     ))
 }

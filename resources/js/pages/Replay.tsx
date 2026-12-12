@@ -8,7 +8,7 @@ import type { RoadMap } from '../lib/tracks/fromRoads';
 
 export default function Replay({ replay, roads }: { replay: ReplayData; roads?: RoadMap | null }) {
     return (
-        <Layout title={`Replay #${replay.id}`} wide>
+        <Layout title={`Replay #${replay.id.slice(0, 8)}`} wide>
             <div className="d-flex flex-wrap gap-2 mb-3">
                 <a
                     href={`/matches/${replay.id}/replay.json`}

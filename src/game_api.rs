@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -76,7 +77,7 @@ pub struct Statistics {
     pub days: Vec<Day>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct MatchPlayer {
     pub pid: i32,
     pub name: String,
@@ -85,7 +86,7 @@ pub struct MatchPlayer {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Match {
-    pub id: i64,
+    pub id: Uuid,
     pub lobby: i32,
     pub host: String,
     pub mode: Option<i16>,
@@ -98,7 +99,7 @@ pub struct Match {
     pub players: Vec<MatchPlayer>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ReplayFrame {
     pub t: u32,
     pub sender: u32,
@@ -112,7 +113,7 @@ pub struct ReplayFrame {
 }
 
 /// One decoded race event. `car` and `by` are the game's car numbers (0-7).
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ReplayEvent {
     pub t: u32,
     pub kind: String,
@@ -122,7 +123,7 @@ pub struct ReplayEvent {
 }
 
 /// A car number as the game uses it, and the object ID the updates carry.
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ReplayCar {
     pub number: u8,
     pub object: u32,
@@ -142,7 +143,7 @@ pub struct ReplayCar {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Replay {
-    pub id: i64,
+    pub id: Uuid,
     pub cell: f32,
     /// The track byte from the tunnel, 0-14; absent when the host never sent it.
     #[serde(default)]
@@ -317,6 +318,111 @@ pub async fn statistics() -> Result<Statistics, Error> {
 }
 
 /// Recent matches, newest first, for the public history page.
+/// The UUID a pre-UUID sequential match number converts to, matching
+/// migration `0007_match_uuid.sql` in the game server and `replay::legacy_uuid`
+/// there: old `/matches/123` links keep working by resolving the number here.
+pub fn legacy_uuid(value: u64) -> Uuid {
+    let mut bytes = [0u8; 16];
+    bytes[6] = 0x40;
+    bytes[8] = 0x80;
+    bytes[10..16].copy_from_slice(&(value & 0x0000_ffff_ffff_ffff).to_be_bytes()[2..]);
+    Uuid::from_bytes(bytes)
+}
+
+/// A match path segment as a UUID: itself, or a legacy sequential number.
+pub fn match_id(text: &str) -> Uuid {
+    text.parse::<Uuid>()
+        .ok()
+        .or_else(|| text.parse::<u64>().ok().map(legacy_uuid))
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct LiveMeta {
+    pub track: Option<i16>,
+    pub mode: Option<i16>,
+    pub phase: String,
+    #[serde(default)]
+    pub next: Option<Uuid>,
+    #[serde(default)]
+    pub roads: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct LiveBatch {
+    pub seq: u64,
+    pub frames: Vec<ReplayFrame>,
+    #[serde(default)]
+    pub events: Vec<ReplayEvent>,
+    #[serde(default)]
+    pub cars: Option<Vec<ReplayCar>>,
+    #[serde(default)]
+    pub meta: Option<LiveMeta>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct LiveSnapshot {
+    pub id: Uuid,
+    pub track: Option<i16>,
+    pub mode: Option<i16>,
+    pub phase: String,
+    #[serde(default)]
+    pub next: Option<Uuid>,
+    pub frames: Vec<ReplayFrame>,
+    #[serde(default)]
+    pub events: Vec<ReplayEvent>,
+    #[serde(default)]
+    pub cars: Vec<ReplayCar>,
+    #[serde(default)]
+    pub roads: Option<serde_json::Value>,
+}
+
+/// One held poll of a match under way: the batches after `seq`'s predecessor,
+/// or a snapshot when `reset` is set (a new viewer, or one that fell behind).
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct LivePoll {
+    pub seq: u64,
+    pub ended: bool,
+    #[serde(default)]
+    pub reset: bool,
+    #[serde(default)]
+    pub snapshot: Option<LiveSnapshot>,
+    #[serde(default)]
+    pub batches: Vec<LiveBatch>,
+    #[serde(default)]
+    pub players: Vec<MatchPlayer>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct LiveListMatch {
+    pub id: Uuid,
+    pub track: Option<i16>,
+    pub mode: Option<i16>,
+    pub visibility: Option<i16>,
+    #[serde(rename = "startedAt")]
+    pub started_at: String,
+    pub players: Vec<MatchPlayer>,
+}
+
+#[derive(Deserialize)]
+struct LiveList {
+    matches: Vec<LiveListMatch>,
+}
+
+/// The batches after `since` of a match under way, waiting up to `wait_ms`
+/// for the next one. One call is one held request on the game server,
+/// released by the next batch; callers chain them.
+pub async fn live_poll(id: Uuid, since: u64, wait_ms: u32) -> Result<LivePoll, Error> {
+    let path = format!("/api/v1/matches/{id}/live?since={since}&wait_ms={wait_ms}");
+    let timeout = Duration::from_millis(u64::from(wait_ms)) + Duration::from_secs(5);
+    get_with_timeout(&path, timeout).await
+}
+
+/// Public matches under way, for the history page's live section.
+pub async fn live_list() -> Result<Vec<LiveListMatch>, Error> {
+    Ok(get::<LiveList>("/api/v1/matches/live").await?.matches)
+}
+
 /// The newest ended matches, `limit` of them after skipping `offset`.
 pub async fn matches(limit: u32, offset: u32) -> Result<Matches, Error> {
     get(&format!("/api/v1/matches?limit={limit}&offset={offset}")).await
@@ -324,7 +430,7 @@ pub async fn matches(limit: u32, offset: u32) -> Result<Matches, Error> {
 
 /// One match's decoded frames, without raw packets or addresses. `cell` is the
 /// half-float wrap size; 0 leaves the positions raw.
-pub async fn replay(id: i64, cell: f32) -> Result<Replay, Error> {
+pub async fn replay(id: Uuid, cell: f32) -> Result<Replay, Error> {
     get(&format!("/api/v1/matches/{id}/replay?cell={cell}")).await
 }
 
@@ -347,8 +453,13 @@ pub async fn now() -> Result<Option<Now>, Error> {
 }
 
 async fn get<T: DeserializeOwned + Send + 'static>(path: &str) -> Result<T, Error> {
+    get_with_timeout(path, TIMEOUT).await
+}
+
+/// A held live poll waits server-side, so its read timeout is the caller's.
+async fn get_with_timeout<T: DeserializeOwned + Send + 'static>(path: &str, timeout: Duration) -> Result<T, Error> {
     let path = path.to_string();
-    tokio::task::spawn_blocking(move || request("GET", &path, None))
+    tokio::task::spawn_blocking(move || request("GET", &path, None, timeout))
         .await
         .map_err(|error| Error::Unavailable(error.to_string()))?
 }
@@ -356,12 +467,17 @@ async fn get<T: DeserializeOwned + Send + 'static>(path: &str) -> Result<T, Erro
 async fn post<T: DeserializeOwned + Send + 'static>(path: &str, body: &serde_json::Value) -> Result<T, Error> {
     let path = path.to_string();
     let body = serde_json::to_vec(body).map_err(|error| Error::Unavailable(error.to_string()))?;
-    tokio::task::spawn_blocking(move || request("POST", &path, Some(body)))
+    tokio::task::spawn_blocking(move || request("POST", &path, Some(body), TIMEOUT))
         .await
         .map_err(|error| Error::Unavailable(error.to_string()))?
 }
 
-fn request<T: DeserializeOwned>(method: &str, path: &str, body: Option<Vec<u8>>) -> Result<T, Error> {
+fn request<T: DeserializeOwned>(
+    method: &str,
+    path: &str,
+    body: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<T, Error> {
     let base = base()?;
     let base = base.trim_end_matches('/');
     let Some(raw) = base.strip_prefix("http://") else {
@@ -380,8 +496,8 @@ fn request<T: DeserializeOwned>(method: &str, path: &str, body: Option<Vec<u8>>)
     let mut stream = TcpStream::connect((host, port))
         .map_err(|error| Error::Unavailable(format!("cannot reach the game server: {error}")))?;
     stream
-        .set_read_timeout(Some(TIMEOUT))
-        .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
+        .set_read_timeout(Some(timeout))
+        .and_then(|()| stream.set_write_timeout(Some(timeout)))
         .map_err(|error| Error::Unavailable(error.to_string()))?;
 
     let body = body.unwrap_or_default();

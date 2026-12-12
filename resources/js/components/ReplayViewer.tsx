@@ -19,6 +19,9 @@ interface Segment {
 
 const COLORS = ['#0dcaf0', '#ffc107', '#198754', '#dc3545', '#6f42c1', '#fd7e14', '#20c997', '#e83e8c'];
 
+/** How far behind the newest frame a live view rides, so every car has a next frame to interpolate through. */
+const LIVE_DELAY_MS = 1500;
+
 function seconds(ms: number) {
     const total = Math.max(0, ms) / 1000;
     const minutes = Math.floor(total / 60);
@@ -110,8 +113,20 @@ function EventText({ event, drivers }: { event: ReplayEvent; drivers: Map<number
     }
 }
 
-/** Plays a decoded replay: the 3D view when the track has a map, the timeline, grid and events. */
-export default function ReplayViewer({ replay, roads = null }: { replay: Replay; roads?: RoadMap | null }) {
+/**
+ * Plays a decoded replay: the 3D view when the track has a map, the timeline, grid and events.
+ * With `live`, frames keep arriving: the playhead rides `LIVE_DELAY_MS` behind the newest
+ * frame until the viewer scrubs back, and the scrubber's end grows with the race.
+ */
+export default function ReplayViewer({
+    replay,
+    roads = null,
+    live = false,
+}: {
+    replay: Replay;
+    roads?: RoadMap | null;
+    live?: boolean;
+}) {
     const track = trackById(replay.track);
     // A surveyed model wins; otherwise the map the server builds from every recorded match, however few.
     const learned = useMemo(
@@ -146,16 +161,23 @@ export default function ReplayViewer({ replay, roads = null }: { replay: Replay;
     );
     const [resetToken, setResetToken] = useState(0);
     const [followKey, setFollowKey] = useState('');
+    const [followLive, setFollowLive] = useState(live);
 
     useEffect(() => {
+        // Live, the end of the timeline moves with every batch; restarting
+        // from the beginning then would undo the ride behind the live edge.
+        if (live) return;
         setPlaying(false);
         setTime(requestedTime === null ? timelineStart : Math.max(timelineStart, Math.min(timelineEnd, requestedTime)));
-    }, [timelineStart, timelineEnd, requestedTime]);
+    }, [timelineStart, timelineEnd, requestedTime, live]);
 
     useEffect(() => {
-        if (!playing) return;
+        if (!playing && !(live && followLive)) return;
         const timer = window.setInterval(() => {
             setTime((current) => {
+                if (live && followLive) {
+                    return Math.max(timelineStart, timelineEnd - LIVE_DELAY_MS);
+                }
                 const next = current + 50;
                 if (next >= timelineEnd) {
                     setPlaying(false);
@@ -165,7 +187,7 @@ export default function ReplayViewer({ replay, roads = null }: { replay: Replay;
             });
         }, 50);
         return () => window.clearInterval(timer);
-    }, [playing, timelineEnd]);
+    }, [playing, timelineEnd, timelineStart, live, followLive]);
 
     // Colours are keyed by the game's car object, so a car keeps its colour
     // across the race.
@@ -349,14 +371,18 @@ export default function ReplayViewer({ replay, roads = null }: { replay: Replay;
                             <Button
                                 color="primary"
                                 size="sm"
-                                aria-label={playing ? 'Pause' : 'Play'}
-                                title={playing ? 'Pause' : 'Play'}
+                                aria-label={playing || (live && followLive) ? 'Pause' : 'Play'}
+                                title={playing || (live && followLive) ? 'Pause' : 'Play'}
                                 onClick={() => {
+                                    if (live) {
+                                        setFollowLive((value) => !value);
+                                        return;
+                                    }
                                     if (shownTime >= timelineEnd) setTime(timelineStart);
                                     setPlaying((value) => !value);
                                 }}
                             >
-                                {playing ? <Pause size={14} /> : <Play size={14} />}
+                                {playing || (live && followLive) ? <Pause size={14} /> : <Play size={14} />}
                             </Button>
                             <Button
                                 color="secondary"
@@ -366,6 +392,7 @@ export default function ReplayViewer({ replay, roads = null }: { replay: Replay;
                                 title="Restart"
                                 onClick={() => {
                                     setPlaying(false);
+                                    setFollowLive(false);
                                     setTime(timelineStart);
                                 }}
                             >
@@ -380,12 +407,18 @@ export default function ReplayViewer({ replay, roads = null }: { replay: Replay;
                                 value={shownTime - timelineStart}
                                 onChange={(event) => {
                                     setPlaying(false);
+                                    setFollowLive(false);
                                     setTime(Number(event.target.value) + timelineStart);
                                 }}
                             />
                             <span className="text-nowrap small text-secondary">
                                 {seconds(shownTime - timelineStart)} / {seconds(timelineEnd - timelineStart)}
                             </span>
+                            {live && !followLive && (
+                                <Button color="danger" size="sm" onClick={() => setFollowLive(true)}>
+                                    Go to live
+                                </Button>
+                            )}
                         </div>
                         <div className="d-flex flex-wrap align-items-end gap-2 mt-3">
                             <div>

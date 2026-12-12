@@ -14,8 +14,17 @@ interface Player {
     car: string | null;
 }
 
+interface LiveMatch {
+    id: string;
+    track: number | null;
+    mode: number | null;
+    visibility: number | null;
+    startedAt: string;
+    players: Player[];
+}
+
 interface Match {
-    id: number;
+    id: string;
     lobby: number;
     host: string;
     mode: number | null;
@@ -122,8 +131,11 @@ export default function Matches({
     total,
     page,
     pages,
+    live_matches: liveMatches = [],
 }: {
     matches: Match[];
+    /** Public matches under way right now; private ones are watchable by link only. */
+    live_matches?: LiveMatch[];
     /** Null from a game server older than paging: then only this page is known. */
     total: number | null;
     page: number;
@@ -141,6 +153,40 @@ export default function Matches({
                     Play a downloaded replay file
                 </Link>
             </p>
+            {liveMatches.length > 0 && (
+                <Card className="mb-3">
+                    <CardBody>
+                        <h6 className="mb-2">Live now</h6>
+                        {liveMatches.map((live) => (
+                            <div key={live.id} className="d-flex flex-wrap align-items-center gap-3 mb-2">
+                                <span
+                                    className="d-inline-block rounded-circle bg-danger"
+                                    style={{ width: 10, height: 10 }}
+                                    aria-hidden
+                                />
+                                <Mode mode={live.mode} />
+                                <span className="text-nowrap">
+                                    {live.track === null ? (
+                                        <span className="text-secondary">Unknown map</span>
+                                    ) : (
+                                        trackName(live.track)
+                                    )}
+                                </span>
+                                <span className="small text-secondary">
+                                    {live.players.map((player) => player.name).join(', ')}
+                                </span>
+                                <Link
+                                    href={`/matches/${live.id}`}
+                                    className="d-inline-flex align-items-center gap-1 ms-auto"
+                                >
+                                    <Play size={14} aria-hidden />
+                                    Watch live
+                                </Link>
+                            </div>
+                        ))}
+                    </CardBody>
+                </Card>
+            )}
             <Card>
                 <CardBody className="p-0">
                     <Table responsive hover className="mb-0 align-middle">

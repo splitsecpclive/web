@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import schema from '../../schemas/replay-v1.json';
+import schema from '../../schemas/replay-v2.json';
 import { REPLAY_FORMAT, REPLAY_VERSION, ReplayFileError, parseReplayFile } from './replayFile';
 
 const FRAME = {
@@ -15,11 +15,13 @@ const FRAME = {
     extra: 0,
 };
 
+const ID = '123e4567-e89b-42d3-a456-426614174000';
+
 const file = (extra: Record<string, unknown> = {}) =>
     JSON.stringify({
         format: 'splitsecpclive-replay',
-        version: 1,
-        id: 12,
+        version: 2,
+        id: ID,
         cell: 512,
         track: 4,
         players: [{ pid: 5000, name: 'Racer_One', car: 'Musclecar_01' }],
@@ -44,15 +46,19 @@ describe('the replay schema', () => {
 
 describe('parseReplayFile', () => {
     it('opens a file that carries its schema', () => {
-        expect(parseReplayFile(file({ schema })).id).toBe(12);
+        expect(parseReplayFile(file({ schema })).id).toBe(ID);
     });
 
     it('reads a downloaded replay', () => {
         const replay = parseReplayFile(file());
-        expect(replay.id).toBe(12);
+        expect(replay.id).toBe(ID);
         expect(replay.track).toBe(4);
         expect(replay.frames).toEqual([FRAME]);
         expect(replay.events).toEqual([{ t: 5, kind: 'takedown', car: 1, by: 0 }]);
+    });
+
+    it('still opens a version 1 file with a numeric id', () => {
+        expect(parseReplayFile(file({ version: 1, id: 12 })).id).toBe('12');
     });
 
     it('keeps who drives a car only when the file says so', () => {
@@ -103,7 +109,7 @@ describe('parseReplayFile', () => {
     it.each([
         ['not JSON', 'nope'],
         ['another format', JSON.stringify({ format: 'other', version: 1 })],
-        ['a newer version', file({ version: 2 })],
+        ['a newer version', file({ version: 3 })],
         ['no frames', file({ frames: [] })],
         ['a broken position', file({ frames: [{ ...FRAME, x: 'far' }] })],
         ['an unknown event', file({ events: [{ t: 0, kind: 'explode', car: 1 }] })],

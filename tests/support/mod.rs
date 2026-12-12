@@ -221,6 +221,12 @@ fn route(request: &Request) -> (u16, Value) {
         ("GET", ["api", "v1", "statistics"]) => (200, statistics()),
         ("GET", ["api", "v1", "statistics", "now"]) => (200, json!({ "now": now() })),
         ("GET", ["api", "v1", "matches"]) => (200, matches(&request.query)),
+        ("GET", ["api", "v1", "matches", "live"]) => (200, json!({ "matches": [live_match()] })),
+        ("GET", ["api", "v1", "matches", id, "live"]) => live_poll(id, &request.query),
+        ("GET", ["api", "v1", "matches", LIVE_ID, "replay"]) => (
+            404,
+            json!({ "error": "No replay for that match.", "code": "not_found" }),
+        ),
         ("GET", ["api", "v1", "matches", _id, "replay"]) => (200, replay()),
         _ => (404, json!({ "error": "not found" })),
     }
@@ -531,7 +537,7 @@ fn matches(query: &str) -> Value {
     json!({
         "total": 60,
         "matches": [{
-            "id": offset + 1,
+            "id": format!("00000000-0000-4000-8000-{:012x}", offset + 1),
             "lobby": 44,
             "host": "Racer_One",
             "mode": 0,
@@ -547,10 +553,80 @@ fn matches(query: &str) -> Value {
     })
 }
 
+/// The match being raced when the page loads: no replay yet, but live.
+const LIVE_ID: &str = "123e4567-e89b-42d3-a456-426614174000";
+
+fn live_match() -> Value {
+    json!({
+        "id": LIVE_ID,
+        "track": 4,
+        "mode": 0,
+        "visibility": 1,
+        "startedAt": "2026-01-01T12:00:00Z",
+        "players": [
+            { "pid": 5000, "name": "Racer_One", "car": "Musclecar_01" },
+            { "pid": 5001, "name": "Racer_Two", "car": "Supercar_04" }
+        ]
+    })
+}
+
+/// One live match: a snapshot for a new viewer, then held empty polls.
+fn live_poll(id: &str, query: &str) -> (u16, Value) {
+    if id != LIVE_ID {
+        return (404, json!({ "error": "That match is not live.", "code": "not_live" }));
+    }
+    let since: u64 = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("since="))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let frame = json!({ "t": 0, "sender": 5000, "car": 7, "x": 1.0, "y": 2.0, "z": 3.0, "steering": 127, "place": 2, "extra": 0 });
+    if since == 0 {
+        return (
+            200,
+            json!({
+                "seq": 1,
+                "ended": false,
+                "reset": true,
+                "snapshot": {
+                    "id": LIVE_ID,
+                    "track": 4,
+                    "mode": 0,
+                    "phase": "racing",
+                    "frames": [frame],
+                    "events": [],
+                    "cars": [{ "number": 0, "object": 7, "sender": 5000 }],
+                },
+                "batches": [],
+                "players": live_match()["players"].clone(),
+            }),
+        );
+    }
+    // A held poll: wait as asked (capped, so a test never sits long), then
+    // answer with nothing new.
+    let wait_ms: u64 = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("wait_ms="))
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0)
+        .min(200);
+    std::thread::sleep(std::time::Duration::from_millis(wait_ms));
+    (
+        200,
+        json!({
+            "seq": since,
+            "ended": false,
+            "reset": false,
+            "batches": [],
+            "players": live_match()["players"].clone(),
+        }),
+    )
+}
+
 /// A decoded replay with one car frame and no raw packet or address.
 fn replay() -> Value {
     json!({
-        "id": 1,
+        "id": "00000000-0000-4000-8000-000000000001",
         "cell": 512.0,
         "players": [
             { "pid": 5000, "name": "Racer_One", "car": "Musclecar_01" }

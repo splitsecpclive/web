@@ -6,6 +6,8 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
+use uuid::Uuid;
+
 use crate::game_api;
 
 #[laravel::query]
@@ -13,8 +15,8 @@ pub struct CellQuery {
     cell: Option<f32>,
 }
 
-async fn decoded(id: &str, cell: Option<f32>) -> laravel::Result<(i64, game_api::Replay)> {
-    let id = id.parse::<i64>().unwrap_or_default();
+async fn decoded(id: &str, cell: Option<f32>) -> laravel::Result<(Uuid, game_api::Replay)> {
+    let id = game_api::match_id(id);
     let cell = cell.unwrap_or(512.0).clamp(0.0, 100_000.0);
     let replay = game_api::replay(id, cell).await.map_err(|error| {
         tracing::warn!("Game API: {}", error.message());
@@ -24,7 +26,16 @@ async fn decoded(id: &str, cell: Option<f32>) -> laravel::Result<(i64, game_api:
 }
 
 pub async fn show(Params(id): Params<String>, Query(CellQuery { cell }): Query<CellQuery>) -> laravel::Result<Page> {
-    let (_, replay) = decoded(&id, cell).await?;
+    let replay = match decoded(&id, cell).await {
+        Ok((_, replay)) => replay,
+        // No finished replay (yet): the match may still be being raced.
+        Err(error) => {
+            return match crate::http::handlers::live::show(game_api::match_id(&id)).await {
+                Ok(page) => Ok(page),
+                Err(_) => Err(error),
+            };
+        }
+    };
     // The map built from every recorded match on the track, for tracks with no committed model.
     let roads = match replay.track {
         Some(track) => game_api::roads(track).await,
@@ -48,11 +59,12 @@ struct ReplayFile<'a> {
 
 pub const FORMAT: &str = "splitsecpclive-replay";
 /// Bumped, with a new schema file, when readers of the last version could misread a file.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
-/// `resources/schemas/replay-v1.json`, built in.
+/// `resources/schemas/replay-v2.json`, built in. Version 1 files (with a
+/// sequential numeric `id`) are still read by the player.
 pub fn schema() -> serde_json::Value {
-    serde_json::from_str(include_str!("../../../resources/schemas/replay-v1.json")).expect("the replay schema is JSON")
+    serde_json::from_str(include_str!("../../../resources/schemas/replay-v2.json")).expect("the replay schema is JSON")
 }
 
 pub async fn download(Params(id): Params<String>) -> laravel::Result<Download> {

@@ -3,7 +3,7 @@ use laravel::http::middleware::{PreventRequestForgery, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, auth, dashboard, discord, legal, matches, passkeys, profiles, replay, statistics, steam, two_factor,
+    account, auth, dashboard, discord, legal, live, matches, passkeys, profiles, replay, statistics, steam, two_factor,
     welcome,
 };
 use crate::http::middleware::scheduled_for_deletion;
@@ -15,6 +15,7 @@ pub fn routes(route: &mut Router) {
     route.get("/statistics/events", statistics::events);
     route.get("/matches", matches::show);
     route.get("/matches/{id}", replay::show);
+    route.get("/matches/{id}/live/events", live::events);
     route.get("/matches/{id}/replay.json", replay::download);
     route.get("/replays/player", replay::player);
     // Sign a guest in, or link the account to the signed-in user.

@@ -43,7 +43,8 @@ export interface ReplayCar {
 }
 
 export interface Replay {
-    id: number;
+    /** The match's UUID; version 1 files carry their old sequential number as a string. */
+    id: string;
     cell: number;
     /** The track byte from the tunnel, 0-14; null when the host never sent it. */
     track?: number | null;
@@ -55,7 +56,9 @@ export interface Replay {
 
 /** What a downloaded file says it is (`src/http/handlers/replay.rs`). */
 export const REPLAY_FORMAT = 'splitsecpclive-replay';
-export const REPLAY_VERSION = 1;
+export const REPLAY_VERSION = 2;
+/** Version 1 files carry the match's old sequential number instead of its UUID. */
+const REPLAY_VERSION_LEGACY = 1;
 /** Far more than a real race; a bigger file is not one of ours. */
 export const MAX_REPLAY_BYTES = 100 * 1024 * 1024;
 
@@ -98,7 +101,7 @@ export function parseReplayFile(text: string): Replay {
     if (!isObject(data) || data.format !== REPLAY_FORMAT) {
         throw new ReplayFileError('That is not a splitsecpclive replay file.');
     }
-    if (data.version !== REPLAY_VERSION) {
+    if (data.version !== REPLAY_VERSION && data.version !== REPLAY_VERSION_LEGACY) {
         throw new ReplayFileError('This replay file is from a newer version of the site.');
     }
 
@@ -151,7 +154,12 @@ export function parseReplayFile(text: string): Replay {
     });
 
     return {
-        id: data.id === undefined ? 0 : number(data.id, 'match ID'),
+        id:
+            typeof data.id === 'string'
+                ? data.id.slice(0, 64)
+                : typeof data.id === 'number' && Number.isFinite(data.id)
+                  ? String(data.id)
+                  : '',
         cell: data.cell === undefined ? 512 : number(data.cell, 'cell size'),
         track,
         players,
