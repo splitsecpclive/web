@@ -1,6 +1,6 @@
 import { Form, Link, usePage } from '@inertiajs/react';
 import { Ban, Check, Copy, Gamepad2, KeyRound, Link2, Plus, RefreshCw, Trash2, Unlink, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
 
 import { siDiscord, siSteam } from 'simple-icons';
@@ -62,6 +62,16 @@ export default function Dashboard({
     // group spans below, never characters or text separators.
     const cleanPassword = gamePassword?.password.replace(/\s/g, '') ?? '';
     const passwordGroups = cleanPassword.match(/.{1,4}/g) ?? [cleanPassword];
+    // "Copied" is transient: revert after a few seconds, and reset
+    // whenever a freshly generated password replaces this one.
+    useEffect(() => {
+        setCopied(false);
+    }, [cleanPassword]);
+    useEffect(() => {
+        if (!copied) return;
+        const timer = setTimeout(() => setCopied(false), 2500);
+        return () => clearTimeout(timer);
+    }, [copied]);
     const copyPassword = async () => {
         try {
             await navigator.clipboard.writeText(cleanPassword);
@@ -95,9 +105,9 @@ export default function Dashboard({
                                 </span>
                             ))}
                         </p>
-                        <Button size="sm" outline color="secondary" className={iconButton} onClick={copyPassword}>
+                        <Button size="sm" color="primary" className={iconButton} onClick={copyPassword}>
                             {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-                            {copied ? 'Copied' : 'Copy password'}
+                            {copied ? 'Copied' : 'Copy'}
                         </Button>
                     </div>
                     <p className="small mb-0">
