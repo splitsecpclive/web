@@ -11,7 +11,11 @@
             "description": "The version of this layout. A change that readers of an earlier version could misread gets a new number and a new schema. Version 1 files carry the match's old sequential number as `id` instead of a UUID."
         },
         "schema": { "type": "object", "description": "This schema." },
-        "id": { "type": "string", "format": "uuid", "description": "The match's UUID on the server that recorded it. Matches recorded before UUIDs carry the legacy UUID derived from their sequential number." },
+        "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The match's UUID on the server that recorded it. Matches recorded before UUIDs carry the legacy UUID derived from their sequential number."
+        },
         "cell": {
             "type": "number",
             "minimum": 0,

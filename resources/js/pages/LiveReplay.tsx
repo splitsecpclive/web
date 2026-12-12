@@ -126,14 +126,10 @@ export default function LiveReplay({
                     </span>
                 )}
                 <span className="text-secondary small">
-                    {ended
-                        ? 'This race has finished.'
-                        : 'Watching as it is raced, a moment behind the cars.'}
+                    {ended ? 'This race has finished.' : 'Watching as it is raced, a moment behind the cars.'}
                 </span>
             </div>
-            {frames.length === 0 && !ended && (
-                <p className="text-secondary">Waiting for the first car updates…</p>
-            )}
+            {frames.length === 0 && !ended && <p className="text-secondary">Waiting for the first car updates…</p>}
             <ReplayViewer replay={replay} roads={roads} live={!ended} />
             {ended && (
                 <p className="mt-3">
