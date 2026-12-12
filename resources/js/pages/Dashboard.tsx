@@ -1,5 +1,5 @@
 import { Form, Link, usePage } from '@inertiajs/react';
-import { Ban, Gamepad2, KeyRound, Link2, Plus, RefreshCw, Trash2, Unlink, Users } from 'lucide-react';
+import { Ban, Check, Copy, Gamepad2, KeyRound, Link2, Plus, RefreshCw, Trash2, Unlink, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
 
@@ -55,7 +55,26 @@ export default function Dashboard({
 }: Props) {
     // The game account whose deletion is being confirmed.
     const [deleting, setDeleting] = useState<number | null>(null);
+    const [copied, setCopied] = useState(false);
     const { gamePassword } = usePage<{ gamePassword?: { account: string; password: string } | null }>().props;
+    // Strip any whitespace so the copied password is the bare
+    // 16 characters; the readable gaps are margins between the
+    // group spans below, never characters or text separators.
+    const cleanPassword = gamePassword?.password.replace(/\s/g, '') ?? '';
+    const passwordGroups = cleanPassword.match(/.{1,4}/g) ?? [cleanPassword];
+    const copyPassword = async () => {
+        try {
+            await navigator.clipboard.writeText(cleanPassword);
+        } catch {
+            const area = document.createElement('textarea');
+            area.value = cleanPassword;
+            document.body.appendChild(area);
+            area.select();
+            document.execCommand('copy');
+            area.remove();
+        }
+        setCopied(true);
+    };
 
     return (
         <Layout title="Your account" container>
@@ -65,11 +84,22 @@ export default function Dashboard({
                         Game password for <strong>{gamePassword.account}</strong>:
                     </p>
                     {/* Gaps are margins, not characters, so that a copy of the password has none. */}
-                    <p className="fs-4 font-monospace user-select-all d-flex flex-wrap column-gap-3 mb-1">
-                        {gamePassword.password.match(/.{1,4}/g)?.map((group, index) => (
-                            <span key={index}>{group}</span>
-                        ))}
-                    </p>
+                    <div className="d-flex flex-wrap align-items-center gap-3 mb-1">
+                        <p className="fs-4 font-monospace user-select-all mb-0">
+                            {passwordGroups.map((group, index) => (
+                                <span
+                                    key={index}
+                                    style={index < passwordGroups.length - 1 ? { marginRight: '0.75em' } : undefined}
+                                >
+                                    {group}
+                                </span>
+                            ))}
+                        </p>
+                        <Button size="sm" outline color="secondary" className={iconButton} onClick={copyPassword}>
+                            {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                            {copied ? 'Copied' : 'Copy password'}
+                        </Button>
+                    </div>
                     <p className="small mb-0">
                         Type it into the game now, <strong>without spaces</strong>: the gaps only make it easier to
                         read. It is not shown again, but you can get a new one.
