@@ -112,7 +112,9 @@ export default function Dashboard({
                     </div>
                     <p className="small mb-0">
                         Type it into the game now, <strong>without spaces</strong>: the gaps only make it easier to
-                        read. It is not shown again, but you can get a new one.
+                        read. Pasting it in works with the{' '}
+                        <a href="https://github.com/splitsecpclive/overlay">overlay</a> installed; without the overlay,
+                        it has to be typed manually. It is not shown again, but you can get a new one.
                     </p>
                     <GameSaveFile account={gamePassword.account} password={gamePassword.password} />
                 </Alert>
