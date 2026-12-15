@@ -8,6 +8,7 @@ import { siDiscord, siSteam } from 'simple-icons';
 import BrandIcon from '../components/BrandIcon';
 import ClaimByKeyFile from '../components/ClaimByKeyFile';
 import ConfirmIdentity from '../components/ConfirmIdentity';
+import GameSaveFile from '../components/GameSaveFile';
 import { refreshBrokenAvatar } from '../lib/profileRefresh';
 import type { ConfirmWith } from '../components/ConfirmIdentity';
 import Layout, { Field, Section, SectionGrid, SubmitButton } from '../components/Layout';
@@ -73,6 +74,7 @@ export default function Dashboard({
                         Type it into the game now, <strong>without spaces</strong>: the gaps only make it easier to
                         read. It is not shown again, but you can get a new one.
                     </p>
+                    <GameSaveFile account={gamePassword.account} password={gamePassword.password} />
                 </Alert>
             )}
 
