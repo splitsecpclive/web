@@ -14,6 +14,9 @@ importers:
       '@inertiajs/vite':
         specifier: ^3.8.0
         version: 3.11.0(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@22.20.7)(typescript@5.9.3))
+      '@splitsecpclive/save-format':
+        specifier: ^1.0.0
+        version: 1.0.0
       '@types/react':
         specifier: ^19.3.0
         version: 19.3.3
@@ -430,6 +433,9 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@splitsecpclive/save-format@1.0.0':
+    resolution: {integrity: sha512-8D67ne8DqdhVqiQ0KmenRjE0Y2hBMNcgwFj/LFFrZKy9S3V0luaQ/p892Rcy2FM5Mf4NYmyVJHiJ70+taQjQHg==}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -1780,6 +1786,8 @@ snapshots:
       react-redux: 9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1)
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@splitsecpclive/save-format@1.0.0': {}
 
   '@standard-schema/spec@1.1.0': {}
 
