@@ -72,6 +72,13 @@ describe('the fixture', () => {
         }
     });
 
+    it('ends the way a real save does: three closing markers in a row, the last closing Root', () => {
+        const payload = fixturePayload();
+        const view = new DataView(payload.buffer);
+        for (let k = 1; k <= 3; k++) expect(view.getUint32(payload.length - 4 * k, true)).toBe(0xbadcadde);
+        expect(parseContainer(payload).root.offset + parseContainer(payload).root.size).toBe(payload.length);
+    });
+
     it('is a fresh profile that has not played anything', () => {
         const save = parseSave(fixturePayload());
         expect(save.season.completedEvents).toBe(0);

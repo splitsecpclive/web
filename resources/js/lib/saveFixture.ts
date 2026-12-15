@@ -1,4 +1,4 @@
-// A synthetic Split/Second save for tests. It follows the container grammar documented in
+// A synthetic Split/Second save for tests (its shape follows a real fresh profile). It follows the container grammar documented in
 // @splitsecpclive/save-format (node := MAGIC key item* END; values carry no type tag) and the
 // member names of the real game, but it is NOT a real save: it holds none of the game's opaque
 // blobs and has never been loaded by the game. Tests only; never shipped.
@@ -112,6 +112,8 @@ export function fixturePayload(options: FixtureOptions = {}): Uint8Array {
             int('RaceFormGuide', 1),
             ...(noCredentials ? [] : [node('RVData', text('RVLogin', login), text('RVPassword', password))]),
         ),
+        // Last, as in a real save: its closing markers are the three the file ends with.
+        node('Controls', float('Version', 1.01), node('DecalAnchoviesPC'), node('Controls', int('MaxElements', 32))),
     );
-    return concat([Uint8Array.of(4, 0, 3, 0), root, u32(TRAILER), u32(TRAILER), u32(TRAILER)]);
+    return concat([Uint8Array.of(4, 0, 3, 0), root]);
 }
