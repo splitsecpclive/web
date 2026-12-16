@@ -5,6 +5,7 @@ import { Card, CardBody, Table } from 'reactstrap';
 
 import CarName from '../components/CarName';
 import Layout from '../components/Layout';
+import { combineLive, type LiveLobby, type LiveMatch } from '../lib/liveEntries';
 import { MODES as LOBBY_MODES } from '../lobby';
 import { trackName } from '../lib/tracks';
 
@@ -12,24 +13,6 @@ interface Player {
     pid: number;
     name: string;
     car: string | null;
-}
-
-interface LiveMatch {
-    id: string;
-    track: number | null;
-    mode: number | null;
-    visibility: number | null;
-    startedAt: string;
-    players: Player[];
-}
-
-interface LiveLobby {
-    id: number;
-    mode: string | null;
-    min: number;
-    max: number;
-    players: { name: string; standin: boolean }[];
-    matchId: string | null;
 }
 
 interface Match {
@@ -46,6 +29,20 @@ interface Match {
 
 /** The mode byte the game sends, to the site's mode (its name and icon). */
 const MODE_KEYS: Record<number, (typeof LOBBY_MODES)[number]['key']> = { 0: 'race', 3: 'elimination', 7: 'survival' };
+
+/** A lobby's mode name, to the game's mode byte. */
+function modeNumber(mode: string | null): number | null {
+    switch (mode) {
+        case 'race':
+            return 0;
+        case 'elimination':
+            return 3;
+        case 'survival':
+            return 7;
+        default:
+            return null;
+    }
+}
 
 function Mode({ mode }: { mode: number | null }) {
     const known = mode === null ? undefined : LOBBY_MODES.find(({ key }) => key === MODE_KEYS[mode]);
@@ -156,6 +153,7 @@ export default function Matches({
     // Lobbies and live races change while the page is open: refresh just
     // them, only while there is something live to follow.
     const following = liveMatches.length > 0 || liveLobbies.length > 0;
+    const liveEntries = combineLive(liveMatches, liveLobbies);
     useEffect(() => {
         if (!following) {
             return;
@@ -178,36 +176,43 @@ export default function Matches({
                     Play a downloaded replay file
                 </Link>
             </p>
-            {liveLobbies.length > 0 && (
+            {liveEntries.length > 0 && (
                 <Card className="mb-3">
                     <CardBody>
-                        <h6 className="mb-2">Open lobbies</h6>
-                        {liveLobbies.map((lobby) => {
-                            const known = LOBBY_MODES.find(({ key }) => key === lobby.mode);
+                        <h6 className="mb-2">Live now</h6>
+                        {liveEntries.map(({ key, lobby, match }) => {
+                            const mode = match ? match.mode : lobby ? modeNumber(lobby.mode) : null;
+                            const players = match
+                                ? match.players.map((player) => player.name)
+                                : (lobby?.players.map((player) => player.name) ?? []);
                             return (
-                                <div key={lobby.id} className="d-flex flex-wrap align-items-center gap-3 mb-2">
+                                <div key={key} className="d-flex flex-wrap align-items-center gap-3 mb-2">
                                     <span
-                                        className={`d-inline-block rounded-circle ${lobby.matchId ? 'bg-danger' : 'bg-success'}`}
+                                        className={`d-inline-block rounded-circle ${match ? 'bg-danger' : 'bg-success'}`}
                                         style={{ width: 10, height: 10 }}
                                         aria-hidden
                                     />
-                                    {known ? (
-                                        <span className="d-inline-flex align-items-center gap-2 text-nowrap">
-                                            <img src={known.icon} alt="" width={24} height={24} />
-                                            {known.label}
+                                    <Mode mode={mode} />
+                                    <span className="text-nowrap">
+                                        {match ? (
+                                            match.track === null ? (
+                                                <span className="text-secondary">Unknown map</span>
+                                            ) : (
+                                                trackName(match.track)
+                                            )
+                                        ) : (
+                                            <span className="text-secondary">—</span>
+                                        )}
+                                    </span>
+                                    <span className="small text-secondary">{players.join(', ')}</span>
+                                    {lobby && (
+                                        <span className="small text-secondary text-nowrap">
+                                            {lobby.players.length}/{lobby.max}
                                         </span>
-                                    ) : (
-                                        <span className="text-secondary">Unknown mode</span>
                                     )}
-                                    <span className="small text-secondary">
-                                        {lobby.players.map((player) => player.name).join(', ')}
-                                    </span>
-                                    <span className="small text-secondary text-nowrap">
-                                        {lobby.players.length}/{lobby.max}
-                                    </span>
-                                    {lobby.matchId ? (
+                                    {match ? (
                                         <Link
-                                            href={`/matches/${lobby.matchId}`}
+                                            href={`/matches/${match.id}`}
                                             className="d-inline-flex align-items-center gap-1 ms-auto"
                                         >
                                             <Play size={14} aria-hidden />
@@ -219,40 +224,6 @@ export default function Matches({
                                 </div>
                             );
                         })}
-                    </CardBody>
-                </Card>
-            )}
-            {liveMatches.length > 0 && (
-                <Card className="mb-3">
-                    <CardBody>
-                        <h6 className="mb-2">Live now</h6>
-                        {liveMatches.map((live) => (
-                            <div key={live.id} className="d-flex flex-wrap align-items-center gap-3 mb-2">
-                                <span
-                                    className="d-inline-block rounded-circle bg-danger"
-                                    style={{ width: 10, height: 10 }}
-                                    aria-hidden
-                                />
-                                <Mode mode={live.mode} />
-                                <span className="text-nowrap">
-                                    {live.track === null ? (
-                                        <span className="text-secondary">Unknown map</span>
-                                    ) : (
-                                        trackName(live.track)
-                                    )}
-                                </span>
-                                <span className="small text-secondary">
-                                    {live.players.map((player) => player.name).join(', ')}
-                                </span>
-                                <Link
-                                    href={`/matches/${live.id}`}
-                                    className="d-inline-flex align-items-center gap-1 ms-auto"
-                                >
-                                    <Play size={14} aria-hidden />
-                                    Watch live
-                                </Link>
-                            </div>
-                        ))}
                     </CardBody>
                 </Card>
             )}

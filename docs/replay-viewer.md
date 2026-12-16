@@ -21,8 +21,8 @@ a race under way            -> racetunnel live decode (live.rs): snapshot, then 
 ```
 
 Match IDs are UUIDs, so a private race's page is a capability link: public
-live races are listed on `/matches`, private ones are not listed while they
-run (their finished replay joins the public history as before). Old numeric
+live races and open public lobbies are listed together on `/matches`, private
+races are not listed while they run (their finished replay joins the public history as before). Old numeric
 `/matches/123` links resolve to the legacy UUID derived from the number.
 
 A frame is `t, sender, object, x, y, z, steering, place, extra`. `x, y, z` are
