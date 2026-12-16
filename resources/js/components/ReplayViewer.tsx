@@ -128,10 +128,14 @@ export default function ReplayViewer({
     live?: boolean;
 }) {
     const track = trackById(replay.track);
-    // A surveyed model wins; otherwise the map the server builds from every recorded match, however few.
+    // The learned model only needs the race's first tile to pick where the road
+    // starts. Keying the memo on that frame instead of the whole live array
+    // keeps the track object stable as batches append, so the 3D view is not
+    // rebuilt (and its camera reset) on every update.
+    const firstFrame = replay.frames[0];
     const learned = useMemo(
-        () => (track?.model || !roads ? null : modelFromRoads(roads, track?.name, replay.frames)),
-        [track, roads, replay.frames],
+        () => (track?.model || !roads ? null : modelFromRoads(roads, track?.name, firstFrame ? [firstFrame] : [])),
+        [track, roads, firstFrame],
     );
     const trackModel = track?.model ?? learned?.model ?? null;
     const confidence = learned?.confidence ?? null;
@@ -411,7 +415,10 @@ export default function ReplayViewer({
                                     setTime(Number(event.target.value) + timelineStart);
                                 }}
                             />
-                            <span className="text-nowrap small text-secondary">
+                            <span
+                                className="text-nowrap small text-secondary"
+                                style={{ fontVariantNumeric: 'tabular-nums' }}
+                            >
                                 {seconds(shownTime - timelineStart)} / {seconds(timelineEnd - timelineStart)}
                             </span>
                             {live && !followLive && (

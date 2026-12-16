@@ -95,6 +95,8 @@ interface SceneView {
     setMode: (mode: CameraMode) => void;
     follow: (frames: WorldFrame[] | null, time: number) => void;
     reset: () => void;
+    /** Swap the road geometry in place when a live learned map sharpens. */
+    setTrack: (track: TrackModel) => void;
 }
 
 export type CameraMode = 'free' | 'follow';
@@ -661,6 +663,8 @@ export default function Replay3D({
     showTilesRef.current = showTiles;
     const heightMapRef = useRef(heightMap);
     heightMapRef.current = heightMap;
+    const trackRef = useRef(track);
+    trackRef.current = track;
     const world = useMemo(() => {
         const centre = centrelineOf(track);
         return cars.map((car) => {
@@ -722,6 +726,8 @@ export default function Replay3D({
         if (!Number.isFinite(start) || !branchPath.length) return null;
         return { start };
     }, [world]);
+    const branchRef = useRef(branch);
+    branchRef.current = branch;
 
     // Live race order: progress along the centreline, with the laps counted.
     const standings = useMemo(() => {
@@ -787,11 +793,19 @@ export default function Replay3D({
 
         const camera = new THREE.PerspectiveCamera(48, element.clientWidth / element.clientHeight, 1, 12000);
 
-        const xs = track.centerline.map((point) => -point.x);
-        const zs = track.centerline.map((point) => -point.z);
-        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const cz = (Math.min(...zs) + Math.max(...zs)) / 2;
-        const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), 1);
+        let cx = 0;
+        let cz = 0;
+        let extent = 1;
+        let baseSpeed = 20;
+        const updateBounds = (model: TrackModel) => {
+            const xs = model.centerline.map((point) => -point.x);
+            const zs = model.centerline.map((point) => -point.z);
+            cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+            cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+            extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs), 1);
+            baseSpeed = Math.max(extent * 0.08, 20);
+        };
+        updateBounds(trackRef.current);
         const target = new THREE.Vector3(cx, 0, cz);
         camera.position.set(cx, extent * 0.9, cz + extent * 0.9);
         camera.lookAt(target);
@@ -904,7 +918,6 @@ export default function Replay3D({
                 resetFree();
             }
         };
-        const baseSpeed = Math.max(extent * 0.08, 20);
         let dragging = false;
         let lastX = 0;
         let lastY = 0;
@@ -1056,123 +1069,207 @@ export default function Replay3D({
         sun.position.set(cx - extent, extent * 1.5, cz - extent);
         scene.add(sun);
 
-        const { low: lowHeight, high: highHeight } = trackHeightRange(track);
-        const range = branchRange(track);
-        // The old road is its own mesh; the branch sits just above it where
-        // they meet, so the branch covers it there.
-        // The base road and the old road share their end rings exactly: the base
-        // road runs from just before the join round to just after the leave, so
-        // no hole opens at either end of the branch.
-        const count = track.centerline.length;
-        const ribbon = roadMesh(
-            range
-                ? ribbonGeometry(
-                      track,
-                      lowHeight,
-                      highHeight,
-                      (range.rejoin - 2 + count) % count,
-                      (range.leave + 2) % count,
-                  )
-                : ribbonGeometry(track, lowHeight, highHeight),
-        );
-        scene.add(ribbon);
-        const closedRoad = range
-            ? roadMesh(
-                  // Inset by a couple of points at each end, so the old road
-                  // does not overlap the branch's blended stretch.
-                  ribbonGeometry(
-                      track,
-                      lowHeight,
-                      highHeight,
-                      (range.leave + 2) % track.centerline.length,
-                      (range.rejoin - 2 + track.centerline.length) % track.centerline.length,
-                  ),
-              )
-            : null;
-        if (closedRoad) scene.add(closedRoad);
+        const trackGroup = new THREE.Group();
+        scene.add(trackGroup);
+        const disposeObject = (object: THREE.Object3D) => {
+            object.traverse((child) => {
+                if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+                    child.geometry.dispose();
+                    const materials = Array.isArray(child.material) ? child.material : [child.material];
+                    for (const material of materials) material.dispose();
+                }
+            });
+        };
 
-        const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x4f6b86 });
-        for (const side of [-1, 1] as const) {
-            const points = edgeLinePoints(
-                track.centerline,
-                (index) => track.centerline[index].width / 2 + 2,
-                0.05,
-                side,
-            );
-            scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), edgeMaterial));
-        }
+        let currentState: SceneView | null = null;
+        let builtTrack: TrackModel | null = null;
+        let ribbon!: THREE.Mesh;
+        let closedRoad: THREE.Mesh | null = null;
+        let cells!: THREE.LineSegments;
+        let quads!: THREE.Mesh;
+        let highlight!: THREE.Mesh;
+        let highlightGeometry!: THREE.BufferGeometry;
+        let overlay!: ReturnType<typeof buildTileOverlay>;
+        let branchMesh: THREE.Object3D | null = null;
+        let branchAt = 0;
 
-        const grid = new THREE.GridHelper(extent * 1.6, 32, 0x1f2a36, 0x141c26);
-        grid.position.set(cx, -0.2, cz);
-        scene.add(grid);
-
-        // Finish line: a checkerboard and gate across the road where the
-        // centreline starts, which is the line the survey lap began at.
-        const finishLine = finishLineMesh(track);
-        if (finishLine) scene.add(finishLine);
-
-        // Tile cells: a band of road from each tile's crossing to the next one,
-        // drawn as a quad and tinted alternately. The game only sends a tile id
-        // and the position inside that tile's frame — no bounds, no shape — so
-        // the crossing line is measured against the road it belongs to.
-        const overlay = buildTileOverlay(track);
-        const cellGeometry = new THREE.BufferGeometry();
-        cellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(overlay.ticks, 3));
-        const cells = new THREE.LineSegments(
-            cellGeometry,
-            new THREE.LineBasicMaterial({ color: 0x4a6f96, transparent: true, opacity: 0.85 }),
-        );
-        cells.visible = showTilesRef.current;
-        scene.add(cells);
-
-        const quadPositions: number[] = [];
-        const quadColours: number[] = [];
-        for (const band of overlay.bands) {
-            const tint = [band.shade * 0.8, band.shade, band.shade * 1.35];
-            const [a, b, c, d] = band.corners;
-            for (const corner of [a, b, c, a, c, d]) {
-                quadPositions.push(corner[0], corner[1], corner[2]);
-                quadColours.push(...tint);
+        // Rebuilds only the road, grid and tile overlay, keeping the renderer,
+        // camera and mouse capture alive when a live learned map sharpens.
+        const applyTrack = (model: TrackModel) => {
+            for (const child of [...trackGroup.children]) {
+                trackGroup.remove(child);
+                disposeObject(child);
             }
-        }
-        const quadGeometry = new THREE.BufferGeometry();
-        quadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(quadPositions, 3));
-        quadGeometry.setAttribute('color', new THREE.Float32BufferAttribute(quadColours, 3));
-        const quads = new THREE.Mesh(
-            quadGeometry,
-            new THREE.MeshBasicMaterial({
-                vertexColors: true,
-                transparent: true,
-                opacity: 0.5,
-                depthWrite: false,
-                side: THREE.DoubleSide,
-            }),
-        );
-        quads.visible = showTilesRef.current;
-        quads.renderOrder = 4;
-        scene.add(quads);
+            updateBounds(model);
+            sun.position.set(cx - extent, extent * 1.5, cz - extent);
 
-        const highlightGeometry = new THREE.BufferGeometry();
-        highlightGeometry.setAttribute(
-            'position',
-            new THREE.Float32BufferAttribute(
-                Array.from({ length: 18 }, () => 0),
-                3,
-            ),
-        );
-        const highlight = new THREE.Mesh(
-            highlightGeometry,
-            new THREE.MeshBasicMaterial({
-                color: 0x3f8fbf,
-                transparent: true,
-                opacity: 0.55,
-                depthWrite: false,
-                side: THREE.DoubleSide,
-            }),
-        );
-        highlight.visible = false;
-        highlight.renderOrder = 6;
-        scene.add(highlight);
+            const { low: lowHeight, high: highHeight } = trackHeightRange(model);
+            const range = branchRange(model);
+            // The old road is its own mesh; the branch sits just above it where
+            // they meet, so the branch covers it there.
+            // The base road and the old road share their end rings exactly: the base
+            // road runs from just before the join round to just after the leave, so
+            // no hole opens at either end of the branch.
+            const count = model.centerline.length;
+            ribbon = roadMesh(
+                range
+                    ? ribbonGeometry(
+                          model,
+                          lowHeight,
+                          highHeight,
+                          (range.rejoin - 2 + count) % count,
+                          (range.leave + 2) % count,
+                      )
+                    : ribbonGeometry(model, lowHeight, highHeight),
+            );
+            applyColourMode(ribbon, heightMapRef.current);
+            trackGroup.add(ribbon);
+            closedRoad = range
+                ? roadMesh(
+                      // Inset by a couple of points at each end, so the old road
+                      // does not overlap the branch's blended stretch.
+                      ribbonGeometry(
+                          model,
+                          lowHeight,
+                          highHeight,
+                          (range.leave + 2) % model.centerline.length,
+                          (range.rejoin - 2 + model.centerline.length) % model.centerline.length,
+                      ),
+                  )
+                : null;
+            if (closedRoad) {
+                applyColourMode(closedRoad, heightMapRef.current);
+                trackGroup.add(closedRoad);
+            }
+
+            const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x4f6b86 });
+            for (const side of [-1, 1] as const) {
+                const points = edgeLinePoints(
+                    model.centerline,
+                    (index) => model.centerline[index].width / 2 + 2,
+                    0.05,
+                    side,
+                );
+                trackGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), edgeMaterial));
+            }
+
+            const grid = new THREE.GridHelper(extent * 1.6, 32, 0x1f2a36, 0x141c26);
+            grid.position.set(cx, -0.2, cz);
+            trackGroup.add(grid);
+
+            // Finish line: a checkerboard and gate across the road where the
+            // centreline starts, which is the line the survey lap began at.
+            const finishLine = finishLineMesh(model);
+            if (finishLine) trackGroup.add(finishLine);
+
+            // Tile cells: a band of road from each tile's crossing to the next one,
+            // drawn as a quad and tinted alternately. The game only sends a tile id
+            // and the position inside that tile's frame — no bounds, no shape — so
+            // the crossing line is measured against the road it belongs to.
+            overlay = buildTileOverlay(model);
+            const cellGeometry = new THREE.BufferGeometry();
+            cellGeometry.setAttribute('position', new THREE.Float32BufferAttribute(overlay.ticks, 3));
+            cells = new THREE.LineSegments(
+                cellGeometry,
+                new THREE.LineBasicMaterial({ color: 0x4a6f96, transparent: true, opacity: 0.85 }),
+            );
+            cells.visible = showTilesRef.current;
+            trackGroup.add(cells);
+
+            const quadPositions: number[] = [];
+            const quadColours: number[] = [];
+            for (const band of overlay.bands) {
+                const tint = [band.shade * 0.8, band.shade, band.shade * 1.35];
+                const [a, b, c, d] = band.corners;
+                for (const corner of [a, b, c, a, c, d]) {
+                    quadPositions.push(corner[0], corner[1], corner[2]);
+                    quadColours.push(...tint);
+                }
+            }
+            const quadGeometry = new THREE.BufferGeometry();
+            quadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(quadPositions, 3));
+            quadGeometry.setAttribute('color', new THREE.Float32BufferAttribute(quadColours, 3));
+            quads = new THREE.Mesh(
+                quadGeometry,
+                new THREE.MeshBasicMaterial({
+                    vertexColors: true,
+                    transparent: true,
+                    opacity: 0.5,
+                    depthWrite: false,
+                    side: THREE.DoubleSide,
+                }),
+            );
+            quads.visible = showTilesRef.current;
+            quads.renderOrder = 4;
+            trackGroup.add(quads);
+
+            highlightGeometry = new THREE.BufferGeometry();
+            highlightGeometry.setAttribute(
+                'position',
+                new THREE.Float32BufferAttribute(
+                    Array.from({ length: 18 }, () => 0),
+                    3,
+                ),
+            );
+            highlight = new THREE.Mesh(
+                highlightGeometry,
+                new THREE.MeshBasicMaterial({
+                    color: 0x3f8fbf,
+                    transparent: true,
+                    opacity: 0.55,
+                    depthWrite: false,
+                    side: THREE.DoubleSide,
+                }),
+            );
+            highlight.visible = false;
+            highlight.renderOrder = 6;
+            trackGroup.add(highlight);
+
+            branchMesh = null;
+            branchAt = 0;
+            const branch = branchRef.current;
+            if (branch) {
+                const mesh = roadMesh(
+                    branchGeometry(
+                        lowHeight,
+                        highHeight,
+                        branchMergeIndex(model),
+                        range ? { track: model, index: range.rejoin } : undefined,
+                        range ? joinHalfWidth(model, range.leave) : undefined,
+                    ),
+                );
+                mesh.position.y = 0.06;
+                applyColourMode(mesh, heightMapRef.current);
+                trackGroup.add(mesh);
+                branchMesh = mesh;
+                branchAt = branch.start;
+            }
+
+            if (currentState) {
+                currentState.ribbon = ribbon;
+                currentState.closedRoad = closedRoad;
+                currentState.branch = branchMesh;
+                currentState.branchStart = branchAt;
+                currentState.cells = cells;
+                currentState.quads = quads;
+                currentState.highlight = highlight;
+            }
+        };
+
+        applyTrack(trackRef.current);
+        builtTrack = trackRef.current;
+        const setTrack = (nextTrack: TrackModel) => {
+            if (nextTrack === builtTrack && currentState) return;
+            const previousId = builtTrack?.id;
+            builtTrack = nextTrack;
+            applyTrack(nextTrack);
+            if (previousId !== undefined && previousId !== nextTrack.id) {
+                lastFollowFrames = null;
+                lastFollowTime = 0;
+                followSnap = true;
+                reset();
+            }
+        };
 
         const tooltip = document.createElement('div');
         tooltip.style.cssText =
@@ -1270,29 +1367,16 @@ export default function Replay3D({
             setMode,
             follow,
             reset,
+            setTrack,
             ribbon,
-            branch: null,
+            branch: branchMesh,
             closedRoad,
-            branchStart: 0,
+            branchStart: branchAt,
             cells,
             quads,
             highlight,
         };
-        if (branch) {
-            const mesh = roadMesh(
-                branchGeometry(
-                    lowHeight,
-                    highHeight,
-                    branchMergeIndex(track),
-                    range ? { track, index: range.rejoin } : undefined,
-                    range ? joinHalfWidth(track, range.leave) : undefined,
-                ),
-            );
-            mesh.position.y = 0.06;
-            scene.add(mesh);
-            state.branch = mesh;
-            state.branchStart = branch.start;
-        }
+        currentState = state;
         view.current = state;
 
         let previous = performance.now();
@@ -1413,8 +1497,13 @@ export default function Replay3D({
             });
             renderer.dispose();
             renderer.domElement.remove();
+            currentState = null;
             view.current = null;
         };
+    }, []);
+
+    useEffect(() => {
+        view.current?.setTrack(track);
     }, [track]);
 
     useEffect(() => {
@@ -1471,6 +1560,7 @@ export default function Replay3D({
                     geometry,
                     new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true }),
                 );
+                applyColourMode(line, heightMapRef.current);
                 line.visible = false;
                 state.scene.add(line);
                 return { line, frames, samples, curve };
