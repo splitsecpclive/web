@@ -409,6 +409,36 @@ struct LiveList {
     matches: Vec<LiveListMatch>,
 }
 
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct PublicLobbyPlayer {
+    pub name: String,
+    pub standin: bool,
+}
+
+/// An open public lobby, so a race can be seen before it starts.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct PublicLobby {
+    pub id: u32,
+    /// "race", "elimination" or "survival" when the game server knows it.
+    pub mode: Option<String>,
+    pub min: u16,
+    pub max: u16,
+    pub players: Vec<PublicLobbyPlayer>,
+    /// The lobby's last match, only while it is in the live list.
+    #[serde(rename = "matchId")]
+    pub match_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct PublicLobbies {
+    lobbies: Vec<PublicLobby>,
+}
+
+/// Open public lobbies, for the history page's live section.
+pub async fn public_lobbies() -> Result<Vec<PublicLobby>, Error> {
+    Ok(get::<PublicLobbies>("/api/v1/lobbies/public").await?.lobbies)
+}
+
 /// The batches after `since` of a match under way, waiting up to `wait_ms`
 /// for the next one. One call is one held request on the game server,
 /// released by the next batch; callers chain them.

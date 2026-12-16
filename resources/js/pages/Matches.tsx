@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { Clock, Crown, Download, FolderOpen, MapPin, Play, Trophy, Users } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { Card, CardBody, Table } from 'reactstrap';
@@ -21,6 +21,15 @@ interface LiveMatch {
     visibility: number | null;
     startedAt: string;
     players: Player[];
+}
+
+interface LiveLobby {
+    id: number;
+    mode: string | null;
+    min: number;
+    max: number;
+    players: { name: string; standin: boolean }[];
+    matchId: string | null;
 }
 
 interface Match {
@@ -132,15 +141,31 @@ export default function Matches({
     page,
     pages,
     live_matches: liveMatches = [],
+    live_lobbies: liveLobbies = [],
 }: {
     matches: Match[];
     /** Public matches under way right now; private ones are watchable by link only. */
     live_matches?: LiveMatch[];
+    /** Open public lobbies: shown before the race starts, linked once it is live. */
+    live_lobbies?: LiveLobby[];
     /** Null from a game server older than paging: then only this page is known. */
     total: number | null;
     page: number;
     pages: number | null;
 }) {
+    // Lobbies and live races change while the page is open: refresh just
+    // them, only while there is something live to follow.
+    const following = liveMatches.length > 0 || liveLobbies.length > 0;
+    useEffect(() => {
+        if (!following) {
+            return;
+        }
+        const timer = window.setInterval(() => {
+            router.reload({ only: ['live_matches', 'live_lobbies'] });
+        }, 5000);
+        return () => window.clearInterval(timer);
+    }, [following]);
+
     return (
         <Layout title="Match history" wide>
             <p className="text-secondary">
@@ -153,6 +178,50 @@ export default function Matches({
                     Play a downloaded replay file
                 </Link>
             </p>
+            {liveLobbies.length > 0 && (
+                <Card className="mb-3">
+                    <CardBody>
+                        <h6 className="mb-2">Open lobbies</h6>
+                        {liveLobbies.map((lobby) => {
+                            const known = LOBBY_MODES.find(({ key }) => key === lobby.mode);
+                            return (
+                                <div key={lobby.id} className="d-flex flex-wrap align-items-center gap-3 mb-2">
+                                    <span
+                                        className={`d-inline-block rounded-circle ${lobby.matchId ? 'bg-danger' : 'bg-success'}`}
+                                        style={{ width: 10, height: 10 }}
+                                        aria-hidden
+                                    />
+                                    {known ? (
+                                        <span className="d-inline-flex align-items-center gap-2 text-nowrap">
+                                            <img src={known.icon} alt="" width={24} height={24} />
+                                            {known.label}
+                                        </span>
+                                    ) : (
+                                        <span className="text-secondary">Unknown mode</span>
+                                    )}
+                                    <span className="small text-secondary">
+                                        {lobby.players.map((player) => player.name).join(', ')}
+                                    </span>
+                                    <span className="small text-secondary text-nowrap">
+                                        {lobby.players.length}/{lobby.max}
+                                    </span>
+                                    {lobby.matchId ? (
+                                        <Link
+                                            href={`/matches/${lobby.matchId}`}
+                                            className="d-inline-flex align-items-center gap-1 ms-auto"
+                                        >
+                                            <Play size={14} aria-hidden />
+                                            Watch live
+                                        </Link>
+                                    ) : (
+                                        <span className="small text-secondary ms-auto">In the lobby</span>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </CardBody>
+                </Card>
+            )}
             {liveMatches.length > 0 && (
                 <Card className="mb-3">
                     <CardBody>

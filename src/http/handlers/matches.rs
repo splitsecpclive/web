@@ -36,8 +36,17 @@ pub async fn show(Query(PageQuery { page }): Query<PageQuery>) -> laravel::Resul
         }
     };
 
+    // Open public lobbies, so a race shows before it starts.
+    let live_lobbies = match game_api::public_lobbies().await {
+        Ok(lobbies) => lobbies,
+        Err(error) => {
+            tracing::warn!("Game API: {}", error.message());
+            Vec::new()
+        }
+    };
+
     Ok(inertia::render(
         "Matches",
-        props! { matches => listed.matches, total => listed.total, page, pages, live_matches },
+        props! { matches => listed.matches, total => listed.total, page, pages, live_matches, live_lobbies },
     ))
 }
