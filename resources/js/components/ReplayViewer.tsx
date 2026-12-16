@@ -502,7 +502,7 @@ export default function ReplayViewer({
                         </h6>
                         <p className="text-secondary small mb-0">
                             {track
-                                ? 'A map needs a surveyed race on this track: two laps, one hugging each edge, with the second player parked on the grid. Until then the cars cannot be placed, but the start grid and the race events below still come straight from the telemetry.'
+                                ? 'The server builds a map from the cars’ positions, as soon as it has seen enough of this track, and refines it with every race. Until it has one the cars cannot be placed, but the start grid and the race events below still come straight from the telemetry.'
                                 : 'The replay does not carry a track byte, so the viewer cannot choose a map. The server sends it from now on; matches stored before that, or races where the host never sent the lobby setup, have none.'}
                         </p>
                     </CardBody>
