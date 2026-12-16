@@ -1096,7 +1096,7 @@ export default function Replay3D({
         // Rebuilds only the road, grid and tile overlay, keeping the renderer,
         // camera and mouse capture alive when a live learned map sharpens.
         const applyTrack = (model: TrackModel) => {
-            for (const child of [...trackGroup.children]) {
+            for (const child of trackGroup.children.slice()) {
                 trackGroup.remove(child);
                 disposeObject(child);
             }
