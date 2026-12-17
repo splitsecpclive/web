@@ -40,4 +40,14 @@ describe('comparison marks', () => {
         expect(html).toContain('<span class="visually-hidden">Yes: </span>Yes it does.');
         expect(html).not.toContain('key=');
     });
+
+    it('renders bullet lists inside table cells', () => {
+        const html = markdownToHtml(
+            '| A | B |\n|---|---|\n| ✅ Yes | ✅ <ul><li>One</li><li>Two with [a link](/link)</li></ul> |\n',
+        );
+        expect(html).toContain(
+            '<span class="visually-hidden">Yes: </span><ul><li>One</li><li>Two with <a href="/link">a link</a></li></ul></td>',
+        );
+        expect(html).not.toContain('?');
+    });
 });

@@ -231,7 +231,7 @@ function OsTabs({
     );
 }
 
-/** What this server, Split/Second: Revised and Back on Air each do, as checked on 2026-12-05. */
+/** What this server, Split/Second: Revised and Back on Air each do, as checked on 2026-12-17. */
 function Compare() {
     return (
         <section className="card welcome-glass mt-3">

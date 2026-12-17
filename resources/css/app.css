@@ -312,6 +312,17 @@
     font-weight: 600;
 }
 
+.compare td ul {
+    display: inline-block;
+    margin: 0;
+    padding-left: 1.1rem;
+    vertical-align: top;
+}
+
+.compare td li {
+    margin: 0;
+}
+
 /* connect.md's account paragraphs, above the method columns. */
 .connect-intro > :last-child {
     margin-bottom: 0;
