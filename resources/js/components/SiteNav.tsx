@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    Activity,
     ChartColumn,
     CircleUser,
     CodeXml,
@@ -78,6 +79,12 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
                         <NavLink href="https://save-converter.went.tf/" className="d-flex align-items-center gap-2">
                             <FileCog size={16} aria-hidden />
                             Save converter
+                        </NavLink>
+                    </NavItem>
+                    <NavItem>
+                        <NavLink href="https://status.splitsecpc.live/" className="d-flex align-items-center gap-2">
+                            <Activity size={16} aria-hidden />
+                            Status
                         </NavLink>
                     </NavItem>
                     <NavItem>
