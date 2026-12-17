@@ -76,7 +76,7 @@ export default function SiteNav({ end }: { end?: ReactNode }) {
                         </NavLink>
                     </NavItem>
                     <NavItem>
-                        <NavLink href="https://save-converter.went.tf/" className="d-flex align-items-center gap-2">
+                        <NavLink href="https://save.splitsecpc.live/" className="d-flex align-items-center gap-2">
                             <FileCog size={16} aria-hidden />
                             Save converter
                         </NavLink>
