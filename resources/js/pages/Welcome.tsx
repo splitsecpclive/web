@@ -132,7 +132,7 @@ const INTRO = PARTS[0]?.startsWith('<h2') ? '' : (PARTS[0] ?? '');
 const METHODS = (INTRO ? PARTS.slice(1) : PARTS).map(splitOsPanels);
 
 /** The published site, which connect.md links to so the links work on GitHub too. */
-const PUBLISHED = 'https://splitsecpclive.went.tf';
+const PUBLISHED = 'https://splitsecpc.live';
 
 /** connect.md's links to the published site, pointed at this one (APP_URL). Only link targets: text naming the game server stays. */
 function onThisSite(html: string, url: string): string {

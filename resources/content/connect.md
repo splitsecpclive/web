@@ -1,6 +1,6 @@
 1. Connect your game to the server in one of the ways below.
 2. Start the game and sign in. No account yet? The game offers to make one.
-3. Optional: [create a website account](https://splitsecpclive.went.tf/register) to reset a forgotten game password or block players.
+3. Optional: [create a website account](https://splitsecpc.live/register) to reset a forgotten game password or block players.
 
 ## Desktop app
 
@@ -41,7 +41,7 @@ Add this line to your hosts file and restart the game. Edit `C:\Windows\System32
 Remove the line before using the desktop app. A hosts file takes only an IP address, so if this stops working, the server's address may have changed: check it with the command below from a Terminal.
 
 ```bash
-nslookup splitsecpclive.went.tf
+nslookup splitsecpc.live
 ```
 
 ## Advanced: your own DNS
@@ -49,7 +49,7 @@ nslookup splitsecpclive.went.tf
 If your router or a DNS server on your network (such as Pi-hole or AdGuard Home) lets you add records, add this one there instead. Nothing changes on your PC, no administrator rights are needed on it, and every device on the network is covered.
 
 ```
-splitsecpclive.quazal.net  CNAME  splitsecpclive.went.tf
+splitsecpclive.quazal.net  CNAME  splitsecpc.live
 ```
 
 A CNAME keeps working if the server's address changes. Not every DNS server takes one for a name it does not manage itself (Pi-hole and dnsmasq do not; AdGuard Home does, as a DNS rewrite). In that case, point `splitsecpclive.quazal.net` at `168.119.255.17` with an A record.
