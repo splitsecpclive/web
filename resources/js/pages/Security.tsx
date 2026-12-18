@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { Alert, FormGroup, Input, Label } from 'reactstrap';
 
 import Layout, { Field, Section, SectionGrid, SubmitButton } from '../components/Layout';
-import ConfirmIdentity from '../components/ConfirmIdentity';
+import ConfirmedForm from '../components/ConfirmedForm';
 import type { ConfirmWith } from '../components/ConfirmIdentity';
 import Passkeys from '../components/Passkeys';
 import type { Passkey } from '../components/Passkeys';
@@ -43,8 +43,14 @@ function ManageTwoFactor({ confirmWith }: { confirmWith: ConfirmWith }) {
     const [choice, setChoice] = useState<keyof typeof TWO_FACTOR_ACTIONS>('codes');
     const { action, label } = TWO_FACTOR_ACTIONS[choice];
     return (
-        <Form action={action} method="post" resetOnSuccess>
-            {({ errors, processing }) => (
+        <ConfirmedForm
+            action={action}
+            confirmWith={confirmWith}
+            title={label}
+            confirmLabel={label}
+            color={choice === 'off' ? 'danger' : 'primary'}
+        >
+            {({ processing }) => (
                 <>
                     <fieldset className="mb-3">
                         <legend className="fs-6 text-secondary">What to do</legend>
@@ -71,14 +77,13 @@ function ManageTwoFactor({ confirmWith }: { confirmWith: ConfirmWith }) {
                             </Label>
                         </FormGroup>
                     </fieldset>
-                    <ConfirmIdentity confirmWith={confirmWith} errors={errors} disabled={processing} />
                     <SubmitButton disabled={processing} color={choice === 'off' ? 'danger' : 'primary'}>
                         {choice === 'off' ? <ShieldOff size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}
                         {label}
                     </SubmitButton>
                 </>
             )}
-        </Form>
+        </ConfirmedForm>
     );
 }
 
@@ -111,7 +116,13 @@ export default function Security({
 
             <SectionGrid>
                 <Section title="Username and email" icon={<AtSign size={20} aria-hidden />}>
-                    <Form action="/account/details" method="post">
+                    <ConfirmedForm
+                        action="/account/details"
+                        errorBag="details"
+                        confirmWith={confirmWith}
+                        title="Save changes"
+                        confirmLabel="Save changes"
+                    >
                         {({ errors, processing }) => (
                             <>
                                 <Field
@@ -132,14 +143,13 @@ export default function Security({
                                     error={errors.email}
                                     help="Only for password resets and notices about your account. Stored encrypted. Leave it blank to remove it; the old address is told about any change."
                                 />
-                                <ConfirmIdentity confirmWith={confirmWith} errors={errors} disabled={processing} />
                                 <SubmitButton disabled={processing}>
                                     <UserPen size={16} aria-hidden />
                                     Save changes
                                 </SubmitButton>
                             </>
                         )}
-                    </Form>
+                    </ConfirmedForm>
                 </Section>
 
                 <Passkeys passkeys={passkeys} confirmWith={confirmWith} />
@@ -161,21 +171,19 @@ export default function Security({
                                 recommended: it keeps your account safe even if your password leaks. The game itself
                                 still only asks for its game password.
                             </p>
-                            <Form action="/security/two-factor" method="post" resetOnSuccess>
-                                {({ errors, processing }) => (
-                                    <>
-                                        <ConfirmIdentity
-                                            confirmWith={confirmWith}
-                                            errors={errors}
-                                            disabled={processing}
-                                        />
-                                        <SubmitButton disabled={processing}>
-                                            <ShieldCheck size={16} aria-hidden />
-                                            Set up
-                                        </SubmitButton>
-                                    </>
+                            <ConfirmedForm
+                                action="/security/two-factor"
+                                confirmWith={confirmWith}
+                                title="Set up two-factor sign-in"
+                                confirmLabel="Set up"
+                            >
+                                {({ processing }) => (
+                                    <SubmitButton disabled={processing}>
+                                        <ShieldCheck size={16} aria-hidden />
+                                        Set up
+                                    </SubmitButton>
                                 )}
-                            </Form>
+                            </ConfirmedForm>
                         </>
                     )}
                     {setup && (
@@ -278,7 +286,14 @@ export default function Security({
                         and their blocks are removed. Matches you played stay in the public history under that name.{' '}
                         <Link href="/legal#your-rights">Your rights</Link>
                     </p>
-                    <Form action="/account/delete" method="post">
+                    <ConfirmedForm
+                        action="/account/delete"
+                        errorBag="delete-account"
+                        confirmWith={confirmWith}
+                        title="Delete my account"
+                        confirmLabel="Delete my account"
+                        color="danger"
+                    >
                         {({ errors, processing }) => (
                             <>
                                 <Field
@@ -288,14 +303,13 @@ export default function Security({
                                     required
                                     error={errors.confirm_name}
                                 />
-                                <ConfirmIdentity confirmWith={confirmWith} errors={errors} disabled={processing} />
                                 <SubmitButton disabled={processing} color="danger">
                                     <Trash2 size={16} aria-hidden />
                                     Delete my account
                                 </SubmitButton>
                             </>
                         )}
-                    </Form>
+                    </ConfirmedForm>
                 </Section>
             </SectionGrid>
         </Layout>

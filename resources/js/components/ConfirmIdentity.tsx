@@ -12,6 +12,12 @@ export interface ConfirmWith {
     passkey: boolean;
 }
 
+export type Confirmation = Partial<Record<keyof ConfirmWith, string>>;
+export type ConfirmErrors = Partial<Record<keyof ConfirmWith, string>>;
+
+/** False for an account with no proof to give: its session is the proof. */
+export const needsConfirmation = ({ password, code, passkey }: ConfirmWith) => password || code || passkey;
+
 /**
  * The fields inside a form that confirm it is really the account's owner: the website password,
  * a two-factor or recovery code, or a passkey. Any one is enough, so none is required on its own;
@@ -24,7 +30,7 @@ export default function ConfirmIdentity({
     disabled,
 }: {
     confirmWith: ConfirmWith;
-    errors: Partial<Record<'password' | 'code' | 'passkey', string>>;
+    errors: ConfirmErrors;
     disabled?: boolean;
 }) {
     const answer = useRef<HTMLInputElement>(null);
