@@ -79,7 +79,7 @@ export default function GameSaveFile({ account, password }: Props) {
             {template && (
                 <div className="mb-3">
                     <div className="d-flex flex-wrap align-items-center gap-3 mb-2">
-                        <FormGroup className="mb-0">
+                        <FormGroup noMargin>
                             <Label for="save-edition" className="small mb-0 me-2">
                                 Game
                             </Label>
@@ -119,7 +119,7 @@ export default function GameSaveFile({ account, password }: Props) {
                 </div>
             )}
 
-            <FormGroup className="mb-2">
+            <FormGroup noMargin className="mb-2">
                 <Label for="save-upload" className="small mb-1">
                     <Upload size={14} aria-hidden className="me-1" />
                     Already have a save? Choose it and only its online account and password are replaced.
