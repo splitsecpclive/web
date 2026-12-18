@@ -92,6 +92,13 @@ export default defineConfig({
     lint: {
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
+        overrides: [
+            {
+                // A component past this is due to be split up.
+                files: ['**/*.tsx'],
+                rules: { 'max-lines-per-function': ['error', { max: 150, skipBlankLines: true, skipComments: true }] },
+            },
+        ],
     },
     fmt: {
         printWidth: 120,

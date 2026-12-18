@@ -153,6 +153,7 @@ const RESET_JUMP = 30;
  * freezes the car until the reset, and the reset jumps it backwards, so the
  * two sides must not be joined.
  */
+// oxlint-disable-next-line max-lines-per-function -- Predates the limit: split when next changed.
 function mapFrames(frames: Replay3DFrame[], track: TrackModel): WorldFrame[][] {
     const { tiles } = track;
     const valid = frames.filter(
@@ -623,6 +624,7 @@ function trailGeometry(frames: WorldFrame[]): {
 
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
 
+// oxlint-disable-next-line max-lines-per-function -- Predates the limit: split when next changed.
 export default function Replay3D({
     track,
     cars,
@@ -773,6 +775,7 @@ export default function Replay3D({
         if (resetToken > 0) view.current?.reset();
     }, [resetToken]);
 
+    // oxlint-disable-next-line max-lines-per-function -- Predates the limit: split when next changed.
     useEffect(() => {
         const element = mount.current;
         if (!element) return;

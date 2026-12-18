@@ -64,6 +64,7 @@ jobs:
                   DATABASE_URL: postgres://postgres@127.0.0.1:5432/laravel
             - run: corepack enable && pnpm install --frozen-lockfile && pnpm run types:check
             - run: pnpm run format:check
+            - run: pnpm run check
 
     build:
         name: 'Build ${{ matrix.arch }}'

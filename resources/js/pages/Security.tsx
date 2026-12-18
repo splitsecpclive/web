@@ -87,6 +87,7 @@ function ManageTwoFactor({ confirmWith }: { confirmWith: ConfirmWith }) {
     );
 }
 
+// oxlint-disable-next-line max-lines-per-function -- Predates the limit: split when next changed.
 export default function Security({
     enabled,
     setup,

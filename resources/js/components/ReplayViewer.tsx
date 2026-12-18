@@ -118,6 +118,7 @@ function EventText({ event, drivers }: { event: ReplayEvent; drivers: Map<number
  * With `live`, frames keep arriving: the playhead rides `LIVE_DELAY_MS` behind the newest
  * frame until the viewer scrubs back, and the scrubber's end grows with the race.
  */
+// oxlint-disable-next-line max-lines-per-function -- Predates the limit: split when next changed.
 export default function ReplayViewer({
     replay,
     roads = null,

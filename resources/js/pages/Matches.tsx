@@ -132,6 +132,7 @@ function Pages({ page, pages }: { page: number; pages: number }) {
     );
 }
 
+// oxlint-disable-next-line max-lines-per-function -- Predates the limit: split when next changed.
 export default function Matches({
     matches,
     total,
