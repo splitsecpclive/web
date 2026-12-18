@@ -19,12 +19,12 @@ pub fn derive_key(password: &str, pid: u32) -> [u8; 16] {
     hash
 }
 
-/// A new 12 character game password.
+/// A new game password, as long as the game allows.
 pub fn generate_password() -> String {
     // Bytes past the last whole multiple would make some characters likelier.
     let limit = 256 - 256 % ALPHABET.len();
     let mut password = String::new();
-    while password.len() < 12 {
+    while password.len() < MAX_PASSWORD {
         let mut byte = [0];
         getrandom::fill(&mut byte).expect("the OS random generator failed");
         if usize::from(byte[0]) < limit {
@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn passwords_fit_the_game() {
         let password = generate_password();
-        assert!(password.len() == 12 && password.len() <= MAX_PASSWORD);
+        assert!(password.len() == MAX_PASSWORD);
         assert_ne!(password, generate_password());
     }
 }
