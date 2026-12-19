@@ -5,6 +5,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { Card, CardBody, Col, Row, Table } from 'reactstrap';
 
 import Layout from '../components/Layout';
+import PeerStatus from '../components/PeerStatus';
 import { EMPTY, MODES } from '../lobby';
 import type { Now } from '../lobby';
 
@@ -180,6 +181,7 @@ export default function Statistics({ now, days }: { now: Now | null; days: Day[]
             <p className="small text-secondary">
                 These numbers update live. Each lobby is counted with the players in it.
             </p>
+            <PeerStatus peers={current.peers} />
             <h2 className="h5">Last 30 days</h2>
             <Row className="g-2">
                 {CHARTS.map((chart) => (

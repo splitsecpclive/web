@@ -22,6 +22,14 @@ struct Modes {
     survival: ModeCounts,
 }
 
+#[derive(serde::Serialize, Clone)]
+pub(crate) struct Peer {
+    label: String,
+    online: bool,
+    players: u32,
+    lobbies: u32,
+}
+
 #[derive(serde::Serialize)]
 pub(crate) struct Now {
     players: i32,
@@ -30,6 +38,8 @@ pub(crate) struct Now {
     lobby_players: i32,
     modes: Modes,
     capacity: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    peers: Option<Vec<Peer>>,
 }
 
 pub(crate) fn view(now: game_api::Now) -> Now {
@@ -52,6 +62,17 @@ pub(crate) fn view(now: game_api::Now) -> Now {
             },
         },
         capacity: now.capacity,
+        peers: now.peers.map(|peers| {
+            peers
+                .into_iter()
+                .map(|peer| Peer {
+                    label: peer.label,
+                    online: peer.online,
+                    players: peer.players,
+                    lobbies: peer.lobbies,
+                })
+                .collect()
+        }),
     }
 }
 

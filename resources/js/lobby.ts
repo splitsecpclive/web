@@ -9,12 +9,20 @@ export interface Modes {
     survival: ModeCounts;
 }
 
+export interface Peer {
+    label: string;
+    online: boolean;
+    players: number;
+    lobbies: number;
+}
+
 export interface Now {
     players: number;
     lobbies: number;
     lobbyPlayers: number;
     modes: Modes;
     capacity: number;
+    peers?: Peer[];
 }
 
 export const EMPTY: Now = {

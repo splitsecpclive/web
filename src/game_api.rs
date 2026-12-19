@@ -52,6 +52,14 @@ pub struct Modes {
     pub survival: ModeCounts,
 }
 
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Peer {
+    pub label: String,
+    pub online: bool,
+    pub players: u32,
+    pub lobbies: u32,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Now {
     pub players: i32,
@@ -59,6 +67,9 @@ pub struct Now {
     pub lobby_players: i32,
     pub modes: Modes,
     pub capacity: i32,
+    /// Other community servers' live numbers, absent while peering is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peers: Option<Vec<Peer>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

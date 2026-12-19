@@ -19,6 +19,15 @@ async fn the_homepage_has_the_live_lobby_numbers(app: Application) {
 }
 
 #[laravel::test]
+async fn the_homepage_shows_the_other_community_servers_when_peering_reports_them(app: Application) {
+    start();
+    app.get("/")
+        .await
+        .assert_see(r#""peers":[{"label":"revised","online":true,"players":5,"lobbies":2}"#)
+        .assert_see(r#"{"label":"boa","online":false"#);
+}
+
+#[laravel::test]
 async fn the_welcome_page_knows_who_is_signed_in(app: Application) -> laravel::Result<()> {
     app.get("/").await.assert_see(r#""signedIn":false"#);
     let user = User::factory().create().await?;

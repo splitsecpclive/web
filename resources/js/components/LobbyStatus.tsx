@@ -5,6 +5,7 @@ import { Card, CardBody, Col, Row } from 'reactstrap';
 
 import { EMPTY, MODES } from '../lobby';
 import type { Now } from '../lobby';
+import PeerStatus from './PeerStatus';
 
 /** The homepage's lobby numbers: the initial page data, then live updates over SSE. */
 export default function LobbyStatus({ initial }: { initial: Now | null }) {
@@ -66,6 +67,7 @@ export default function LobbyStatus({ initial }: { initial: Now | null }) {
                     );
                 })}
             </Row>
+            <PeerStatus peers={now.peers} />
         </div>
     );
 }

@@ -504,7 +504,11 @@ fn now() -> Value {
             "elimination": { "public": 0, "private": 1 },
             "survival": { "public": 1, "private": 0 }
         },
-        "capacity": 224
+        "capacity": 224,
+        "peers": [
+            { "label": "revised", "online": true, "players": 5, "lobbies": 2 },
+            { "label": "boa", "online": false, "players": 0, "lobbies": 0 }
+        ]
     })
 }
 
